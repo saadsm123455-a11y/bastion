@@ -1,8 +1,12 @@
-<title>Bastion Playtest</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bastion Online</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+SC:wght@500;700&family=Alegreya+Sans:wght@400;500;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Arabic:wght@400;600;700&display=swap">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
 /* Layout: a war-table — two 2x4 battlefields facing across a brass center line, hand tray below, ledger column to the right */
 :root{
@@ -187,6 +191,10 @@ button:focus-visible{outline:2px solid var(--target);outline-offset:2px}
 .lob-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .lob-code{font-family:var(--font-mono);font-weight:700;letter-spacing:.12em;color:var(--brass)}
 .lob-st{font-size:.85rem;color:var(--muted)}
+.lob-name{display:flex;flex-direction:column;gap:4px;margin:4px 0 12px;font-size:.85rem;color:var(--muted)}
+.lob-name input{background:var(--bg);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:8px 10px;font:inherit;font-size:16px;max-width:280px;unicode-bidi:plaintext}
+.lob-busy{margin-top:12px!important;color:var(--brass)!important}
+.modal .warn{color:#f0a090}
 /* tray: actions + hand; sticks to the bottom of the screen on phones */
 .tray{display:flex;flex-direction:column;gap:4px}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--panel);border-top:1px solid var(--brass-dim);border-radius:14px 14px 0 0;
@@ -236,6 +244,8 @@ button:focus-visible{outline:2px solid var(--target);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 
+</head>
+<body>
 <div id="app"></div>
 <div id="overlay" class="overlay" hidden></div>
 <div id="toast" hidden></div>
@@ -343,8 +353,7 @@ function toast(msg){ const t=$('#toast'); t.textContent=msg; t.hidden=false; cle
 // ---------- rules engine ----------
 function newGame(st){
   if (st.mode !== 'online'){ lastSettings = st; try { localStorage.setItem('bastion-settings', JSON.stringify(st)); } catch(e){} }
-  if (matchUnsub){ matchUnsub(); matchUnsub = null; }
-  if (typeof stopChat === 'function' && chat.code) stopChat();
+  if (net.role) leaveOnline();
   S = {settings:st, turn:0, current:0, sel:null, targets:[], over:null, log:[], fx:[], players:[], aiBusy:false, handoff:false, online:false, rev:0};
   S.players = [mkPlayer(0, st), mkPlayer(1, st)];
   S.players.forEach(p => { for (let k=0;k<st.hand && p.deck.length;k++) p.hand.push(p.deck.pop()); });
@@ -783,7 +792,7 @@ function hintHTML(){
   if (S.over) return 'Game over.';
   if (cur().ai) return `<b>${esc(cur().name)}</b> is taking its turn…`;
   if (S.online && S.status==='waiting') return `Waiting for a friend to join match <b>${esc(S.code)}</b>.`;
-  if (S.online && mySeat() < 0) return `You are watching match <b>${esc(S.code)}</b>.`;
+  if (S.online && !net.connected && mySeat()!==S.current) return net.role==='guest' ? 'Reconnecting to your opponent…' : `Your opponent is disconnected. They can rejoin with code <b>${esc(S.code)}</b>.`;
   if (S.online && mySeat()!==S.current) return `Waiting for <b>${esc(displayName(S.current))}</b> to take their turn.`;
   if (S.sel && S.sel.kind==='card') return `<b>${esc(S.sel.card.name)}:</b> ${HINTS[S.sel.card.steps[S.sel.picks.length]]} Click the card again to cancel.`;
   if (S.sel && S.sel.kind==='attacker') return `<b>Attack:</b> click the highlighted target. Attacks hit the first occupied space straight across; an empty column hits Life Points.`;
@@ -826,7 +835,7 @@ function render(){
   const msgScroll = chat.el ? chat.el.querySelector('.msgs').scrollTop : 0;
   app.innerHTML = `
     <header class="top">
-      <div class="brand"><h1>Bastion</h1><span class="sub">${S.online ? `Online match ${esc(S.code)}` : 'Provisional rules · playtest build'}</span></div>
+      <div class="brand"><h1>Bastion</h1><span class="sub">${S.online ? `Online match ${esc(S.code)} · ${mySeat()===0 ? 'you are the host' : 'you are the guest'}` : 'Provisional rules · playtest build'}</span></div>
       <div class="tbtns"><button class="btn" data-act="rules">Rules</button>${S.online ? `<button class="btn chatbtn" data-act="chat">Chat${chat.unread ? `<span class="dot">${chat.unread}</span>` : ''}</button><button class="btn" data-act="lobby">Online lobby</button>` : ''}<button class="btn" data-act="setup">New game</button></div>
     </header>
     <div class="layout">
@@ -916,17 +925,17 @@ function renderOverlay(){
   if (lobby.open){
     const prev = $('#join-code'), val = prev ? prev.value : '', focused = prev && document.activeElement===prev;
     o.innerHTML = lobbyHTML(); o.hidden = false; if (!S) o.classList.add('solid');
-    const nx = $('#join-code'); if (nx){ nx.value = val; if (focused) nx.focus(); }
+    const nx = $('#join-code'); if (nx && prev){ nx.value = val; if (focused) nx.focus(); }
     return;
   }
   if (!S || setupOpen){ o.innerHTML = setupHTML(); o.hidden = false; if (!S) o.classList.add('solid'); return; }
   if (S.online && S.status==='waiting' && !S.over){
     const host = mySeat()===0;
-    o.innerHTML = `<div class="modal"><h2>Waiting for a friend</h2>
-      <p>${host ? 'Send your friend this match code. They open this same page, choose <b>Play online with friends</b>, and join it from the list or by typing the code.' : 'This match is waiting for its second player.'}</p>
+    o.innerHTML = `<div class="modal"><h2>You are the host</h2>
+      <p>Send your friend this match code. They open this same page, choose <b>Play online with friends</b>, and type the code.</p>
       <p class="big code">${esc(S.code)}</p>
-      <p>The match starts as soon as they join. You can close this page and come back later; the match stays in your online lobby.</p>
-      <div class="row-btns"><button class="btn" data-act="lobby">Back to lobby</button>${host ? '<button class="btn" data-act="cancelMatch">Cancel match</button>' : ''}</div></div>`;
+      <p>The match starts as soon as they join. <b>Keep this page open</b>: the match lives in your browser.</p>
+      <div class="row-btns">${inviteLink(S.code) ? '<button class="btn primary" data-act="copyLink">Copy invite link</button>' : ''}<button class="btn" data-act="cancelMatch">Cancel match</button></div></div>`;
     o.hidden = false; return;
   }
   if (S.over){
@@ -943,33 +952,30 @@ function renderOverlay(){
   o.hidden = true; o.innerHTML = '';
 }
 
-// ---------- online play (shared match documents) ----------
-let DB = null, USER = null, MYID = null, onlineChecked = false, matchUnsub = null;
-const names = {};
-const lobby = {open:false, waiting:[], mine:[], unsubs:[], loading:false};
-let writeChain = Promise.resolve();
+// ---------- online play: direct browser-to-browser connection (PeerJS), no accounts ----------
+// The host's browser registers the match code with the public PeerJS server; the guest connects to it.
+// Both browsers keep the full match state and send it to each other after every move (higher rev wins).
+const PEER_PREFIX = 'bastion-playtest-v1-';
 const CODE_RE = /^[A-Z0-9]{6}$/;
+const names = {};
+const lobby = {open:false, busy:'', joinPrefill:''};
+const net = {peer:null, conn:null, role:null, code:null, retry:null, tries:0, connected:false, joinTimer:null};
+let onlineChecked = true;
+function ss(k, v){ try { if (v===undefined) return sessionStorage.getItem(k); if (v===null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch(e){ return null; } }
+function ls(k, v){ try { if (v===undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e){ return null; } }
+const MYID = ss('bastion-id') || (() => { const id = 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); ss('bastion-id', id); return id; })();
+let myName = cleanName(ls('bastion-name') || '');
+names[MYID] = myName;
+function cleanName(s){ return String(s || '').replace(/\s+/g, ' ').trim().slice(0, 20); }
+const peerLib = () => typeof window.Peer === 'function';
+function resolveNames(){}
+function netError(e){
+  const t = e && e.type;
+  if (t==='browser-incompatible') return 'This browser does not support direct connections. Try an up-to-date Chrome, Edge, Firefox or Safari.';
+  if (t==='network' || t==='server-error' || t==='socket-error' || t==='socket-closed' || t==='timeout') return 'Could not reach the connection server. Check your internet connection and try again.';
+  return 'Could not connect. Try again.';
+}
 
-async function initOnline(){
-  try {
-    if (window.claude && window.claude.use){
-      [DB, USER] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
-      MYID = USER ? await USER.id() : null;
-    }
-  } catch(e){ DB = null; }
-  onlineChecked = true;
-  if (lobby.open) renderOverlay();
-}
-function resolveNames(ids){
-  if (!USER) return;
-  const list = [...new Set(ids.filter(Boolean))];
-  if (!list.length) return;
-  USER.profiles(list).then(ps => {
-    let changed = false;
-    list.forEach(id => { const n = (ps[id] && ps[id].name) || ''; if (names[id] !== n){ names[id] = n; changed = true; } });
-    if (changed){ if (S) render(); else renderOverlay(); }
-  });
-}
 function serialize(){
   return {
     rev:S.rev, code:S.code, status: S.over ? 'over' : S.status, seatIds:S.seatIds, settings:S.settings,
@@ -991,41 +997,215 @@ function loadState(d, code){
       board:p.board.map(c => ({
         b: c.b && DEFS[c.b.k] ? {card:DEFS[c.b.k], dur:c.b.dur, hiddenUntil:c.b.h} : null,
         c: c.c && DEFS[c.c.k] ? {card:DEFS[c.c.k], hp:c.c.hp, summoned:c.c.s, attacked:c.c.a, tempAtk:c.c.t} : null}))}))};
-  resolveNames(S.seatIds);
 }
+const validState = d => d && typeof d==='object' && Array.isArray(d.players) && d.players.length===2 && Array.isArray(d.seatIds) && typeof d.rev==='number';
+const opponentId = () => S && S.seatIds ? S.seatIds[mySeat()===0 ? 1 : 0] : null;
+
+// Saved in this tab only, so a reload can pick the match back up.
+function saveLocal(){
+  if (!S || !S.online || !net.role) return;
+  ss('bastion-match', JSON.stringify({role:net.role, code:S.code, d:serialize(), names, chat:chat.docs}));
+}
+function savedMatch(){
+  try { const m = JSON.parse(ss('bastion-match') || 'null'); return m && CODE_RE.test(m.code || '') && validState(m.d) && m.d.status!=='over' ? m : null; } catch(e){ return null; }
+}
+
+function send(msg){ if (net.conn && net.conn.open){ try { net.conn.send(msg); return true; } catch(e){} } return false; }
+function sendState(){ if (S && S.online) send({type:'state', d:serialize()}); }
 function commit(){
-  if (!S || !S.online || !DB) return;
+  if (!S || !S.online) return;
   S.rev++;
-  const data = serialize(), ref = DB.doc('matches/' + S.code);
-  writeChain = writeChain.then(() => ref.set(data)).catch(e => {
-    toast(e && e.code==='invalid_argument'
-      ? 'Your move was not saved: you have view-only access to this page. Ask the owner for Contributor access.'
-      : 'Your move was not saved. Check your connection and try again.');
+  saveLocal();
+  if (net.connected) sendState();
+  else if (S.status==='playing') toast('Your opponent is offline. Your move will reach them when they reconnect.');
+}
+
+function makePeer(id){
+  return new Promise((resolve, reject) => {
+    let p;
+    try { p = id ? new Peer(id, {debug:0}) : new Peer({debug:0}); } catch(e){ reject({type:'browser-incompatible'}); return; }
+    const t = setTimeout(() => { try { p.destroy(); } catch(e){} reject({type:'timeout'}); }, 15000);
+    p.on('open', () => { clearTimeout(t); resolve(p); });
+    p.on('error', e => { clearTimeout(t); if (!p.open) { try { p.destroy(); } catch(_){} } reject(e); });
   });
 }
-function openMatch(code){
-  if (matchUnsub){ matchUnsub(); matchUnsub = null; }
-  startChat(code);
-  const ref = DB.doc('matches/' + code);
-  const timer = setTimeout(() => { if (!S || S.code!==code) toast('Still connecting to the match…'); }, 10000);
-  matchUnsub = ref.onSnapshot(snap => {
-    clearTimeout(timer);
-    if (!snap.exists){
-      if (S && S.code===code){ toast('This match was cancelled.'); S = null; matchUnsub && matchUnsub(); matchUnsub = null; openLobby(); }
-      return;
-    }
-    const d = snap.data();
-    if (!d || !Array.isArray(d.players)) return;
-    if (!S || S.code!==code || d.rev > S.rev){
-      const wasWaiting = S && S.code===code && S.status==='waiting';
-      loadState(d, code);
-      if (wasWaiting && d.status==='playing') toast('Your opponent joined. The match has started.');
-      render();
-    }
-  }, () => { clearTimeout(timer); toast('Lost the connection to this match. Reopen it from the online lobby.'); });
+function watchServer(p){
+  p.on('disconnected', () => { setTimeout(() => { if (net.peer===p && !p.destroyed && p.disconnected){ try { p.reconnect(); } catch(e){} } }, 2000); });
 }
-// ---------- match chat: each player keeps their last 40 messages in their own document ----------
-const chat = {code:null, unsub:null, docs:{}, mine:[], el:null, unread:0, seenT:0, sending:Promise.resolve(), ready:false};
+function wire(c){
+  c.on('data', d => onData(c, d));
+  c.on('close', () => onClose(c));
+  c.on('error', () => onClose(c));
+}
+
+// Host side
+function hostWith(p, code){
+  net.peer = p; net.role = 'host'; net.code = code; net.connected = false; net.conn = null;
+  p.on('connection', c => wire(c));
+  p.on('error', e => { if (net.peer===p && (e.type==='network' || e.type==='server-error' || e.type==='socket-error')) toast('Lost the connection server for a moment. Retrying…'); });
+  watchServer(p);
+}
+async function hostPeer(code, tries){
+  for (let i = 0; i < tries; i++){
+    try { return await makePeer(PEER_PREFIX + code); }
+    catch(e){ if (e.type!=='unavailable-id') throw e; if (i < tries-1) await new Promise(r => setTimeout(r, 3000)); }
+  }
+  throw {type:'unavailable-id'};
+}
+async function createMatch(){
+  if (lobby.busy) return;
+  if (!peerLib()){ toast('The connection library did not load. Check your internet connection and reload the page.'); return; }
+  lobby.busy = 'Creating the match…'; renderOverlay();
+  let p = null, code = null;
+  for (let i = 0; i < 3 && !p; i++){
+    code = newCode();
+    try { p = await makePeer(PEER_PREFIX + code); }
+    catch(e){ if (e.type!=='unavailable-id'){ lobby.busy = ''; renderOverlay(); toast(netError(e)); return; } }
+  }
+  lobby.busy = '';
+  if (!p){ renderOverlay(); toast('Could not create a match code. Try again.'); return; }
+  newGame({...lastSettings, mode:'online'});
+  Object.assign(S, {online:true, code, status:'waiting', seatIds:[MYID, null], createdAt:Date.now(), rev:1});
+  S.log.unshift({msg:`Match ${code} created. Waiting for Player 2.`});
+  hostWith(p, code);
+  startChat(code);
+  closeLobby(false);
+  saveLocal();
+  render();
+}
+
+// Guest side
+async function joinMatch(code){
+  code = String(code || '').trim().toUpperCase();
+  if (lobby.busy) return;
+  if (!CODE_RE.test(code)){ toast('Match codes are 6 letters and numbers.'); return; }
+  if (!peerLib()){ toast('The connection library did not load. Check your internet connection and reload the page.'); return; }
+  if (S && S.online && S.code===code && net.role){ closeLobby(); return; }
+  lobby.busy = `Connecting to match ${code}…`; renderOverlay();
+  let p;
+  try { p = await makePeer(); } catch(e){ lobby.busy = ''; renderOverlay(); toast(netError(e)); return; }
+  leaveOnline(false);
+  guestWith(p, code);
+  net.joinTimer = setTimeout(() => {
+    if (net.code===code && (!S || S.code!==code)){
+      leaveOnline(false); lobby.busy = ''; renderOverlay();
+      toast(`Could not reach match ${code}. Make sure your friend still has the page open, then try again.`);
+    }
+  }, 20000);
+  connectToHost();
+}
+function guestWith(p, code){
+  net.peer = p; net.role = 'guest'; net.code = code; net.connected = false; net.conn = null; net.tries = 0;
+  p.on('error', e => {
+    if (net.peer!==p) return;
+    if (e.type==='peer-unavailable'){
+      if (!S || S.code!==code){ leaveOnline(false); lobby.busy = ''; renderOverlay(); toast(`No match found with code ${code}. Check the code, and make sure your friend still has the page open.`); }
+      else scheduleReconnect();
+    }
+  });
+  watchServer(p);
+}
+function connectToHost(){
+  if (!net.peer || net.role!=='guest' || net.peer.destroyed) return;
+  if (net.peer.disconnected){ try { net.peer.reconnect(); } catch(e){} scheduleReconnect(); return; }
+  const c = net.peer.connect(PEER_PREFIX + net.code, {reliable:true, serialization:'json'});
+  if (!c){ scheduleReconnect(); return; }
+  net.conn = c;
+  c.on('open', () => { if (net.conn===c) c.send({type:'hello', id:MYID, name:myName}); });
+  wire(c);
+}
+function scheduleReconnect(){
+  if (net.role!=='guest' || net.retry) return;
+  if (++net.tries > 40){ toast('Could not reconnect. Open Play online and join the match again.'); return; }
+  net.retry = setTimeout(() => { net.retry = null; if (!net.connected) connectToHost(); }, 3000);
+}
+
+function onData(c, msg){
+  if (!msg || typeof msg!=='object') return;
+  if (msg.type==='hello' && net.role==='host' && S && S.online){
+    const id = typeof msg.id==='string' ? msg.id.slice(0, 40) : '';
+    if (!id || id===MYID) { c.close(); return; }
+    if (S.seatIds[1] && S.seatIds[1]!==id){ try { c.send({type:'full'}); } catch(e){} setTimeout(() => c.close(), 500); return; }
+    if (net.conn && net.conn!==c){ const old = net.conn; net.conn = null; try { old.close(); } catch(e){} }
+    net.conn = c; net.connected = true;
+    names[id] = cleanName(msg.name);
+    if (!S.seatIds[1]){
+      S.seatIds = [MYID, id]; S.status = 'playing'; S.rev++;
+      S.log.unshift({msg:'Player 2 joined. The match begins.'});
+      toast('Your opponent joined. The match has started.');
+    } else toast('Your opponent is back.');
+    send({type:'welcome', id:MYID, name:myName});
+    sendState(); send({type:'chat', msgs:chat.mine});
+    saveLocal(); render();
+    return;
+  }
+  if (c!==net.conn) return;
+  if (msg.type==='welcome' && net.role==='guest'){
+    if (typeof msg.id==='string') names[msg.id] = cleanName(msg.name);
+    const was = net.connected;
+    net.connected = true; net.tries = 0; clearTimeout(net.retry); net.retry = null;
+    if (S && S.code===net.code){ sendState(); if (S.status==='playing' && net.hadMatch) toast('Reconnected to the match.'); }
+    send({type:'chat', msgs:chat.mine});
+    if (!was && S) render();
+  }
+  else if (msg.type==='state'){
+    const d = msg.d;
+    if (!validState(d) || d.code!==net.code || !d.seatIds.includes(MYID)) return;
+    if (!S || !S.online || S.code!==net.code || d.rev > S.rev){
+      const first = !S || !S.online || S.code!==net.code;
+      loadState(d, net.code);
+      if (first){ clearTimeout(net.joinTimer); lobby.busy = ''; closeLobby(false); startChat(net.code); }
+      net.hadMatch = true;
+      saveLocal(); render();
+    }
+  }
+  else if (msg.type==='chat') onChatList(opponentId(), msg.msgs);
+  else if (msg.type==='full'){ leaveOnline(false); lobby.busy = ''; renderOverlay(); toast('This match already has two players.'); }
+  else if (msg.type==='bye'){ toast('Your opponent left the match.'); net.left = true; }
+}
+function onClose(c){
+  if (c!==net.conn) return;
+  net.conn = null;
+  const was = net.connected; net.connected = false;
+  if (net.role==='host'){ if (was && !net.left) toast(`Your opponent disconnected. They can rejoin with code ${net.code}.`); }
+  else if (net.role==='guest' && !net.left){ if (was) toast('Connection lost. Reconnecting…'); scheduleReconnect(); }
+  if (S) render();
+}
+function leaveOnline(sayBye = true){
+  if (sayBye) send({type:'bye'});
+  clearTimeout(net.retry); clearTimeout(net.joinTimer);
+  const p = net.peer;
+  Object.assign(net, {peer:null, conn:null, role:null, code:null, retry:null, tries:0, connected:false, joinTimer:null, left:false, hadMatch:false});
+  if (p) setTimeout(() => { try { p.destroy(); } catch(e){} }, sayBye ? 300 : 0);
+  if (chat.code) stopChat();
+  ss('bastion-match', null);
+}
+async function resumeMatch(){
+  const m = savedMatch(); if (!m || lobby.busy) return;
+  if (!peerLib()){ toast('The connection library did not load. Check your internet connection and reload the page.'); return; }
+  Object.assign(names, m.names || {}); names[MYID] = myName;
+  if (m.role==='host'){
+    lobby.busy = `Reopening match ${m.code}…`; renderOverlay();
+    let p;
+    try { p = await hostPeer(m.code, 6); } catch(e){ lobby.busy = ''; renderOverlay(); toast(e.type==='unavailable-id' ? 'That match code is still in use. Wait a few seconds and try again.' : netError(e)); return; }
+    lobby.busy = '';
+    leaveOnline(false);
+    loadState(m.d, m.code); hostWith(p, m.code);
+  } else {
+    lobby.busy = `Reconnecting to match ${m.code}…`; renderOverlay();
+    let p;
+    try { p = await makePeer(); } catch(e){ lobby.busy = ''; renderOverlay(); toast(netError(e)); return; }
+    lobby.busy = '';
+    leaveOnline(false);
+    loadState(m.d, m.code); guestWith(p, m.code); net.hadMatch = true; connectToHost();
+  }
+  startChat(m.code);
+  for (const uid in (m.chat || {})) onChatList(uid, m.chat[uid], true);
+  closeLobby(false); saveLocal(); render();
+}
+
+// ---------- match chat (sent directly to the opponent; each player keeps their last 40 messages) ----------
+const chat = {code:null, docs:{}, mine:[], el:null, unread:0, seen:{}, ready:false, drawn:false};
 const CHAT_MAX = 40, CHAT_LEN = 300;
 function chatEl(){
   if (chat.el) return chat.el;
@@ -1043,7 +1223,7 @@ function chatEl(){
 function chatSeat(uid){ return S && S.seatIds ? S.seatIds.indexOf(uid) : -1; }
 function allMessages(){
   const out = [];
-  for (const uid in chat.docs){ (chat.docs[uid] || []).forEach(m => { if (m && typeof m.text==='string' && typeof m.t==='number') out.push({uid, t:m.t, text:m.text.slice(0, CHAT_LEN)}); }); }
+  for (const uid in chat.docs){ (chat.docs[uid] || []).forEach(m => out.push({uid, t:m.t, text:m.text})); }
   return out.sort((a,b) => a.t - b.t).slice(-80);
 }
 function drawChat(){
@@ -1052,13 +1232,13 @@ function drawChat(){
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   box.textContent = '';
   const msgs = allMessages();
-  if (!msgs.length){ const p = document.createElement('div'); p.className = 'empty'; p.textContent = chat.ready ? 'No messages yet. Say hello. · لا توجد رسائل بعد' : 'Loading chat…'; box.appendChild(p); }
+  if (!msgs.length){ const p = document.createElement('div'); p.className = 'empty'; p.textContent = 'No messages yet. Say hello. · لا توجد رسائل بعد'; box.appendChild(p); }
   msgs.forEach(m => {
     const seat = chatSeat(m.uid);
     const d = document.createElement('div');
     d.className = 'msg ' + (m.uid===MYID ? 'me ' : '') + (seat>=0 ? 'p'+seat : '');
     const who = document.createElement('bdi'); who.className = 'who';
-    who.textContent = seat>=0 && S ? displayName(seat).replace(' (you)', '') : (names[m.uid] || 'Spectator');
+    who.textContent = seat>=0 && S ? displayName(seat).replace(' (you)', '') : 'Player';
     const txt = document.createElement('div'); txt.className = 'txt'; txt.dir = 'auto'; txt.textContent = m.text;
     d.append(who, txt); box.appendChild(d);
   });
@@ -1067,153 +1247,82 @@ function drawChat(){
   const canSend = S && S.online && mySeat() >= 0;
   const input = chat.el.querySelector('input'), btn = chat.el.querySelector('button');
   input.disabled = btn.disabled = !canSend;
-  chat.el.querySelector('.note').textContent = canSend ? 'Messages are visible to anyone who opens this match.' : 'Only the two players can send messages.';
+  chat.el.querySelector('.note').textContent = !canSend ? '' : net.connected ? 'Messages go straight to your opponent.' : 'Your opponent is offline. Messages are delivered when they reconnect.';
 }
 function startChat(code){
   if (chat.code===code) return;
-  stopChat();
-  chat.code = code; chat.docs = {}; chat.mine = []; chat.unread = 0; chat.ready = false; chat.drawn = false; chat.seenT = 0;
-  if (!DB) return;
-  chat.unsub = DB.collection('matches/' + code + '/chat').onSnapshot(snap => {
-    const first = !chat.ready;
-    chat.ready = true;
-    let newest = chat.seenT, fresh = [];
-    snap.docs.forEach(doc => {
-      const d = doc.data(); if (!d || !Array.isArray(d.msgs)) return;
-      chat.docs[doc.id] = d.msgs;
-      if (doc.id===MYID) chat.mine = d.msgs.slice();
-      d.msgs.forEach(m => { if (m && m.t > chat.seenT){ newest = Math.max(newest, m.t); if (doc.id!==MYID) fresh.push({uid:doc.id, ...m}); } });
-    });
-    chat.seenT = newest;
-    if (!first && fresh.length){
-      const inView = chat.el && chat.el.isConnected && chat.el.getBoundingClientRect().top < window.innerHeight && chat.el.getBoundingClientRect().bottom > 0;
-      if (!inView){
-        chat.unread += fresh.length;
-        const m = fresh[fresh.length-1], seat = chatSeat(m.uid);
-        toast(`${seat>=0 ? displayName(seat) : 'Someone'}: ${String(m.text).slice(0, 80)}`);
-        if (S) render();
-      }
-    }
-    drawChat();
-  }, () => { if (chat.el) chat.el.querySelector('.note').textContent = 'Chat is unavailable right now.'; });
-}
-function stopChat(){
-  if (chat.unsub){ chat.unsub(); chat.unsub = null; }
-  chat.code = null; chat.docs = {}; chat.mine = []; chat.unread = 0; chat.ready = false;
+  Object.assign(chat, {code, docs:{}, mine:[], unread:0, seen:{}, ready:true, drawn:false});
   drawChat();
 }
+function stopChat(){
+  Object.assign(chat, {code:null, docs:{}, mine:[], unread:0, seen:{}, ready:false});
+  drawChat();
+}
+function onChatList(uid, msgs, quiet){
+  if (!uid || !Array.isArray(msgs)) return;
+  const list = msgs.filter(m => m && typeof m.t==='number' && typeof m.text==='string').slice(-CHAT_MAX).map(m => ({t:m.t, text:m.text.slice(0, CHAT_LEN)}));
+  chat.docs[uid] = list;
+  if (uid===MYID) chat.mine = list.slice();
+  const seen = chat.seen[uid] || 0;
+  const fresh = list.filter(m => m.t > seen);
+  if (list.length) chat.seen[uid] = Math.max(seen, list[list.length-1].t);
+  if (!quiet && uid!==MYID && fresh.length){
+    const r = chat.el && chat.el.isConnected ? chat.el.getBoundingClientRect() : null;
+    const inView = r && r.top < window.innerHeight && r.bottom > 0;
+    if (!inView){
+      chat.unread += fresh.length;
+      const seat = chatSeat(uid);
+      toast(`${seat>=0 ? displayName(seat) : 'Opponent'}: ${fresh[fresh.length-1].text.slice(0, 80)}`);
+      if (S) render();
+    }
+  }
+  drawChat(); saveLocal();
+}
 function sendChat(){
-  if (!chat.el || !DB || !S || !S.online || mySeat() < 0) return;
+  if (!chat.el || !S || !S.online || mySeat() < 0) return;
   const input = chat.el.querySelector('input');
   const text = input.value.replace(/\s+/g, ' ').trim().slice(0, CHAT_LEN);
   if (!text) return;
   input.value = '';
-  const t = Math.max(Date.now(), (chat.mine.length ? chat.mine[chat.mine.length-1].t + 1 : 0));
+  const t = Math.max(Date.now(), chat.mine.length ? chat.mine[chat.mine.length-1].t + 1 : 0);
   chat.mine = [...chat.mine, {t, text}].slice(-CHAT_MAX);
-  chat.docs[MYID] = chat.mine; chat.seenT = Math.max(chat.seenT, t);
-  drawChat();
-  const body = {uid:MYID, msgs:chat.mine}, ref = DB.doc('matches/' + chat.code + '/chat/' + MYID);
-  chat.sending = chat.sending.then(() => ref.set(body)).catch(e => {
-    toast(e && e.code==='invalid_argument' ? 'Message not sent: your access to this page is view-only.' : 'Message not sent. Check your connection.');
-  });
+  chat.docs[MYID] = chat.mine; chat.seen[MYID] = t;
+  drawChat(); saveLocal();
+  send({type:'chat', msgs:chat.mine});
 }
 
 function newCode(){ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i=0;i<6;i++) s += A[Math.floor(Math.random()*A.length)]; return s; }
-
-async function createMatch(){
-  if (!DB || !MYID) return;
-  const st = {...lastSettings, mode:'online'};
-  const code = newCode();
-  newGame(st);
-  Object.assign(S, {online:true, code, status:'waiting', seatIds:[MYID, null], createdAt:Date.now(), rev:0});
-  S.log.unshift({msg:`Match ${code} created. Waiting for Player 2.`});
-  closeLobby(false);
-  render();
-  try { S.rev = 1; await DB.doc('matches/' + code).set(serialize()); openMatch(code); }
-  catch(e){ toast(e && e.code==='invalid_argument' ? 'Could not create the match: your access to this page is view-only.' : 'Could not create the match. Try again.'); S = null; openLobby(); }
-}
-async function joinMatch(code){
-  if (!DB || !MYID) return;
-  if (!CODE_RE.test(code || '')){ toast('Match codes are 6 letters and numbers.'); return; }
-  const ref = DB.doc('matches/' + code);
-  try {
-    const lease = await ref.acquire({holder:MYID, ttlMs:5000});
-    if (!lease.acquired){ toast('Someone else is joining this match right now. Try again in a few seconds.'); return; }
-    const snap = await ref.get();
-    if (!snap.exists){ toast(`No match found with code ${code}.`); return; }
-    const d = JSON.parse(JSON.stringify(snap.data()));
-    if (!d.seatIds.includes(MYID) && !d.seatIds[1] && d.status==='waiting'){
-      d.seatIds = [d.seatIds[0], MYID]; d.status = 'playing'; d.rev = (d.rev || 0) + 1; d.updatedAt = Date.now();
-      d.log = [{msg:'Player 2 joined. The match begins.'}, ...(d.log || [])].slice(0, 40); d.fx = [];
-      await ref.set(d);
-    } else if (!d.seatIds.includes(MYID)) toast('This match already has two players. You can watch it.');
-    closeLobby(false);
-    openMatch(code);
-  } catch(e){ toast(e && e.code==='invalid_argument' ? 'Could not join: your access to this page is view-only. Ask the owner for Contributor access.' : 'Could not join the match. Try again.'); }
-}
-async function cancelMatch(){
+function inviteLink(code){ return /^https?:$/.test(location.protocol) ? location.origin + location.pathname + '?join=' + code : ''; }
+function cancelMatch(){
   if (!S || !S.online || mySeat()!==0 || S.status!=='waiting') return;
-  const code = S.code;
-  if (matchUnsub){ matchUnsub(); matchUnsub = null; }
-  S = null;
-  try { await DB.doc('matches/' + code).delete(); } catch(e){}
-  openLobby();
+  leaveOnline(); S = null; openLobby();
 }
-function openLobby(){
-  lobby.open = true; setupOpen = false;
-  if (DB && MYID && !lobby.unsubs.length){
-    lobby.loading = true;
-    const col = DB.collection('matches');
-    lobby.unsubs.push(col.where('status','==','waiting').limit(30).onSnapshot(s => {
-      lobby.loading = false;
-      lobby.waiting = s.docs.map(x => x.data()).filter(d => d && CODE_RE.test(d.code || ''));
-      resolveNames(lobby.waiting.map(d => d.seatIds && d.seatIds[0]));
-      if (lobby.open) renderOverlay();
-    }, () => {}));
-    lobby.unsubs.push(col.where('seatIds','array-contains',MYID).orderBy('updatedAt','desc').limit(12).onSnapshot(s => {
-      lobby.mine = s.docs.map(x => x.data()).filter(d => d && CODE_RE.test(d.code || ''));
-      resolveNames(lobby.mine.flatMap(d => d.seatIds || []));
-      if (lobby.open) renderOverlay();
-    }, () => {}));
-  }
-  renderOverlay();
-}
-function closeLobby(rerender = true){
-  lobby.open = false;
-  lobby.unsubs.forEach(u => u()); lobby.unsubs = [];
-  if (rerender) render();
-}
+function openLobby(){ lobby.open = true; setupOpen = false; renderOverlay(); }
+function closeLobby(rerender = true){ lobby.open = false; if (rerender) render(); }
 function lobbyHTML(){
   const back = `<button class="btn" data-act="closeLobby">${S ? 'Back to match' : 'Back'}</button>`;
-  if (!onlineChecked) return `<div class="modal"><h2>Play online</h2><p>Connecting…</p><div class="row-btns">${back}</div></div>`;
-  if (!DB || !MYID) return `<div class="modal"><h2>Play online</h2>
-    <p>Online play isn't available in this view. It works on the published Claude page for signed-in people.</p>
-    <p>To play with friends, open the page on claude.ai, share it from the Share menu, and give your friends Contributor access or higher. Viewers can watch matches but can't play.</p>
-    <div class="row-btns">${back}</div></div>`;
-  const s = lastSettings;
-  const who = id => id ? (id===MYID ? 'You' : (names[id] || 'A player')) : 'Open seat';
-  const item = (d, mine) => {
-    const code = esc(d.code), turn = Number(d.turn) || 0;
-    const me = (d.seatIds || []).indexOf(MYID);
-    let status, btn;
-    if (d.status==='waiting'){ status = me===0 ? 'Waiting for your friend' : `Hosted by ${esc(who(d.seatIds[0]))}`; btn = me>=0 ? 'Open' : 'Join'; }
-    else if (d.status==='over'){ status = d.over && d.over.winner===-1 ? 'Ended in a draw' : `Finished · ${d.over && d.seatIds[d.over.winner]===MYID ? 'you won' : 'you lost'}`; btn = 'View'; }
-    else { status = `Turn ${turn} · ${d.seatIds[d.current]===MYID ? 'your move' : 'their move'}`; btn = 'Resume'; }
-    const vs = mine && d.seatIds ? ` · vs ${esc(who(d.seatIds[me===0 ? 1 : 0]))}` : '';
-    return `<div class="lob-item"><span class="lob-code">${code}</span><span class="lob-st">${status}${vs}</span><button class="btn ${btn==='Join'||btn==='Resume'?'primary':''}" data-act="joinMatch" data-code="${code}">${btn}</button></div>`;
-  };
-  const open = lobby.waiting.filter(d => !(d.seatIds || []).includes(MYID));
+  const s = lastSettings, m = savedMatch();
+  const resume = m && !(S && S.online && S.code===m.code && net.role)
+    ? `<h3 class="lob-h">Your match</h3><div class="lob-list"><div class="lob-item"><span class="lob-code">${esc(m.code)}</span><span class="lob-st">Turn ${Number(m.d.turn)||0} · ${m.role==='host' ? 'you are hosting' : 'you joined'}</span><button class="btn primary" data-act="resume">Resume</button></div></div>` : '';
   return `<div class="modal wide"><h2>Play online</h2>
-    <p>Create a match and send its code to a friend, or join one below. Friends need this page shared with them as Contributor or higher.</p>
+    <p>No account needed. Your browser connects straight to your friend's, so both of you need this page open while you play.</p>
+    ${peerLib() ? '' : '<p class="warn">The connection library did not load. Check your internet connection and reload the page.</p>'}
+    <label class="lob-name"><span>Your name</span><input id="my-name" maxlength="20" dir="auto" autocomplete="nickname" placeholder="Player" value="${esc(myName)}"></label>
     <div class="lob-grid">
-      <div class="lob-box"><h3>New match</h3><p>Uses your setup: ${s.life} Life Points, ${s.deck}-card decks, ${s.hand}-card hand, ${s.draw} draw per turn, up to ${s.maxEnergy} energy.</p><button class="btn primary" data-act="create">Create match</button></div>
-      <div class="lob-box"><h3>Join with a code</h3><p>Type the 6-character code your friend sent.</p><div class="lob-join"><input id="join-code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC234" aria-label="Match code"><button class="btn primary" data-act="joinCode">Join</button></div></div>
+      <div class="lob-box"><h3>Host a match</h3><p>Whoever creates the code is the host: Player 1, moves first, and the match runs from their page. Uses your setup: ${s.life} Life Points, ${s.deck}-card decks, ${s.hand}-card hand, ${s.draw} draw per turn, up to ${s.maxEnergy} energy.</p><button class="btn primary" data-act="create" ${lobby.busy?'disabled':''}>Create match</button></div>
+      <div class="lob-box"><h3>Join with a code</h3><p>Type the 6-character code your friend sent. You join as the guest (Player 2).</p><div class="lob-join"><input id="join-code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC234" aria-label="Match code" value="${esc(lobby.joinPrefill)}"><button class="btn primary" data-act="joinCode" ${lobby.busy?'disabled':''}>Join</button></div></div>
     </div>
-    <h3 class="lob-h">Open matches</h3>
-    <div class="lob-list">${lobby.loading ? '<p>Loading…</p>' : open.length ? open.map(d => item(d, false)).join('') : '<p>No one is waiting for an opponent right now.</p>'}</div>
-    <h3 class="lob-h">Your matches</h3>
-    <div class="lob-list">${lobby.mine.length ? lobby.mine.map(d => item(d, true)).join('') : '<p>Matches you create or join show up here so you can come back to them.</p>'}</div>
+    ${resume}
+    ${lobby.busy ? `<p class="lob-busy">${esc(lobby.busy)}</p>` : ''}
     <div class="row-btns">${back}<button class="btn" data-act="setup">Change rules</button></div></div>`;
+}
+document.addEventListener('input', e => {
+  if (e.target && e.target.id==='my-name'){ myName = cleanName(e.target.value); names[MYID] = myName; ls('bastion-name', myName); }
+});
+function initOnline(){
+  const q = (new URLSearchParams(location.search).get('join') || '').trim().toUpperCase();
+  if (CODE_RE.test(q)){ lobby.joinPrefill = q; openLobby(); }
+  else if (savedMatch()) openLobby();
 }
 
 function readSettings(){
@@ -1243,6 +1352,8 @@ document.addEventListener('click', e => {
     else if (act==='joinCode'){ const el = $('#join-code'); joinMatch((el && el.value || '').trim().toUpperCase()); }
     else if (act==='joinMatch'){ joinMatch(a.dataset.code); }
     else if (act==='cancelMatch'){ cancelMatch(); }
+    else if (act==='resume'){ resumeMatch(); }
+    else if (act==='copyLink'){ const l = inviteLink(S.code); (navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject()).then(() => toast('Invite link copied. Send it to your friend.'), () => toast('Copy this link: ' + l)); }
     else if (act==='chat'){ const el = chatEl(); chat.unread = 0; render(); el.scrollIntoView({behavior:'smooth', block:'center'}); setTimeout(() => { const i = el.querySelector('input'); if (!i.disabled) i.focus({preventScroll:true}); }, 350); }
     else if (act==='attackAll') attackAll();
     else if (act==='cancel'){ setSel(null); render(); }
@@ -1269,3 +1380,5 @@ document.addEventListener('keydown', e => {
 render();
 initOnline();
 </script>
+</body>
+</html>
