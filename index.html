@@ -1,0 +1,1271 @@
+<title>Bastion Playtest</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+SC:wght@500;700&family=Alegreya+Sans:wght@400;500;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Arabic:wght@400;600;700&display=swap">
+<style>
+/* Layout: a war-table — two 2x4 battlefields facing across a brass center line, hand tray below, ledger column to the right */
+:root{
+  color-scheme: dark;
+  --bg:#121a1c;          /* table felt, slate-teal */
+  --panel:#1a2427;
+  --panel-2:#223035;
+  --line:#34474b;
+  --fg:#ebe5d6;
+  --muted:#93a19e;
+  --brass:#cfa54e;
+  --brass-dim:#7d6630;
+  --p0:#5fa8d3;          /* player 1 */
+  --p1:#d9735c;          /* player 2 */
+  --atk:#e8896c; --def:#7fb2e0; --hp:#86c98a;
+  --shelter:#b98d4a; --support:#8f86c9; --spell:#c46fa0; --move:#5fb8a8; --creature:#cfc7b0;
+  --target:#f3d36b;
+  --danger:#e0604a;
+  --font-display:"Alegreya SC", "Noto Sans Arabic", Georgia, "Times New Roman", serif;
+  --font-body:"Alegreya Sans", "Noto Sans Arabic", "Segoe UI", Tahoma, system-ui, sans-serif;
+  --font-mono:"JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+[hidden]{display:none!important}
+*,*::before,*::after{box-sizing:border-box}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.4;
+  background-image:radial-gradient(ellipse at 50% 45%, #1b2a2d 0%, var(--bg) 70%);background-attachment:fixed}
+button{font:inherit;color:inherit}
+button:focus-visible{outline:2px solid var(--target);outline-offset:2px}
+#app{max-width:1180px;margin:0 auto;padding-block:14px 28px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+
+/* header */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.brand{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.brand h1{font-family:var(--font-display);font-weight:700;font-size:1.6rem;margin:0;letter-spacing:.04em;color:var(--brass)}
+.brand .sub{color:var(--muted);font-size:.85rem;letter-spacing:.06em;text-transform:uppercase}
+.tbtns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--panel);padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:500}
+.btn:hover{border-color:var(--brass-dim)}
+.btn.primary{background:var(--brass);color:#1b1608;border-color:var(--brass);font-weight:700}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:18px;align-items:start}
+@media (max-width:920px){.layout{grid-template-columns:minmax(0,1fr)}}
+
+/* table */
+.table{display:flex;flex-direction:column;gap:8px;min-width:0}
+.field{max-width:620px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:6px}
+
+.pbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:8px 12px;border-radius:8px;
+  background:var(--panel);border:1px solid var(--line);max-width:620px;width:100%;margin:0 auto}
+.pbar.active{border-color:var(--pc)}
+.p0{--pc:var(--p0)} .p1{--pc:var(--p1)}
+.who{display:flex;align-items:center;gap:8px;min-width:0}
+.who .dot{width:10px;height:10px;border-radius:50%;background:var(--pc);flex:none}
+.who .pname{font-family:var(--font-display);font-weight:700;font-size:1.05rem;white-space:nowrap}
+.tag{font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;background:var(--pc);color:#10171a;padding:2px 6px;border-radius:4px;font-weight:700}
+.life{display:grid;grid-template-columns:auto auto 1fr;align-items:baseline;gap:6px;background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 8px;cursor:default;min-width:0;text-align:left}
+.life .lbl{font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.life .num{font-family:var(--font-mono);font-weight:700;font-size:1.35rem;font-variant-numeric:tabular-nums}
+.life .of{font-family:var(--font-mono);color:var(--muted);font-size:.8rem}
+.life .bar{grid-column:1/-1;height:5px;background:var(--panel-2);border-radius:3px;overflow:hidden}
+.life .bar i{display:block;height:100%;background:var(--pc);transition:width .4s}
+.life.target{border-color:var(--target);cursor:pointer;box-shadow:0 0 0 3px color-mix(in srgb, var(--target) 25%, transparent);animation:pulse 1.2s infinite}
+.meta{display:flex;gap:12px;font-size:.8rem;color:var(--muted);flex-wrap:wrap;justify-content:flex-end}
+.meta b{color:var(--fg);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.pips{display:inline-flex;gap:2px;vertical-align:middle;margin-left:4px}
+.pips i{width:7px;height:7px;border-radius:50%;border:1px solid var(--brass-dim)}
+.pips i.on{background:var(--brass);border-color:var(--brass)}
+@media (max-width:560px){.pbar{grid-template-columns:1fr auto}.pbar .meta{grid-column:1/-1;justify-content:flex-start}}
+
+.side{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:10px;background:color-mix(in srgb, var(--pc) 6%, transparent);border:1px solid color-mix(in srgb, var(--pc) 22%, transparent)}
+.row{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;align-items:stretch}
+.rowlbl{writing-mode:vertical-rl;transform:rotate(180deg);font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:center}
+.cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.center{display:flex;align-items:center;gap:10px;color:var(--brass);font-size:.68rem;letter-spacing:.2em;text-transform:uppercase}
+.center::before,.center::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--brass-dim),transparent)}
+
+.cell{position:relative;min-height:92px;border-radius:8px;border:1px dashed var(--line);background:color-mix(in srgb, var(--bg) 60%, transparent);
+  padding:5px;display:flex;flex-direction:column;gap:4px;text-align:left;cursor:default;min-width:0;overflow:hidden}
+.cell .emptylbl{margin:auto;color:color-mix(in srgb, var(--muted) 55%, transparent);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase}
+.cell.has{border-style:solid;background:var(--panel)}
+.cell.b-shelter{border:2px solid var(--shelter);background:color-mix(in srgb, var(--shelter) 10%, var(--panel))}
+.cell.b-support{border:2px solid var(--support);background:color-mix(in srgb, var(--support) 10%, var(--panel))}
+.cell.c-only{border:1px solid color-mix(in srgb, var(--pc) 55%, var(--line))}
+.bhead{display:flex;flex-direction:column;gap:2px}
+.bname{font-family:var(--font-display);font-size:.72rem;line-height:1.05;font-weight:700}
+.b-shelter .bname{color:var(--shelter)} .b-support .bname{color:var(--support)}
+.dur{display:flex;align-items:center;gap:4px;font-family:var(--font-mono);font-size:.62rem;color:var(--muted)}
+.dur .track{flex:1;height:3px;background:var(--panel-2);border-radius:2px;overflow:hidden}
+.dur .track i{display:block;height:100%;background:currentColor}
+.b-shelter .dur{color:var(--shelter)} .b-support .dur{color:var(--support)}
+.beff{font-size:.66rem;color:var(--muted);line-height:1.15}
+.cr{margin-top:auto;display:flex;flex-direction:column;gap:3px;background:color-mix(in srgb, var(--pc) 12%, transparent);border-radius:5px;padding:4px}
+.cname{font-family:var(--font-display);font-weight:700;font-size:.78rem;line-height:1.05}
+.chips{display:flex;gap:3px}
+.chips b{font-family:var(--font-mono);font-size:.7rem;font-weight:700;padding:0 4px;border-radius:3px;color:#10171a;font-variant-numeric:tabular-nums}
+.chips .a{background:var(--atk)} .chips .d{background:var(--def)} .chips .h{background:var(--hp)}
+.chips b.up{box-shadow:inset 0 -2px 0 rgba(0,0,0,.35)}
+.badge{position:absolute;top:4px;right:4px;font-size:.58rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:1px 4px;border-radius:3px}
+.badge.ready{background:var(--target);color:#1b1608}
+.badge.hid{background:var(--panel-2);color:var(--muted);border:1px solid var(--line)}
+.cell.ready{box-shadow:0 0 0 2px var(--target) inset;cursor:pointer}
+.cell.selected{box-shadow:0 0 0 3px var(--target);transform:translateY(-2px)}
+.cell.target{cursor:pointer;outline:2px solid var(--target);outline-offset:1px;animation:pulse 1.2s infinite}
+.cell.target.empty-t{background:color-mix(in srgb, var(--target) 14%, transparent)}
+.cell.hit,.life.hit{animation:hit .5s}
+@keyframes pulse{50%{outline-color:transparent;border-color:color-mix(in srgb, var(--target) 40%, transparent)}}
+@keyframes hit{0%{background:color-mix(in srgb, var(--danger) 55%, transparent);transform:translateX(-3px)}40%{transform:translateX(3px)}100%{transform:none}}
+@media (max-width:480px){.cell{min-height:84px;padding:4px}.cname{font-size:.7rem}.bname{font-size:.64rem}.beff{display:none}}
+
+/* actions + hand */
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:620px;width:100%;margin:4px auto 0}
+.hint{flex:1;min-width:200px;color:var(--muted);font-size:.88rem}
+.hint b{color:var(--fg)}
+.hand{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 10px;scroll-snap-type:x proximity}
+.hand .none{color:var(--muted);font-size:.85rem;padding:10px}
+.card{flex:none;width:122px;min-height:150px;border-radius:9px;border:1px solid var(--line);background:var(--panel);padding:8px;display:flex;flex-direction:column;gap:5px;text-align:left;cursor:pointer;position:relative;scroll-snap-align:start;border-top:4px solid var(--tc)}
+.card:hover{transform:translateY(-3px);border-color:var(--tc)}
+.card.sel{box-shadow:0 0 0 3px var(--target);transform:translateY(-5px)}
+.card.dim{opacity:.5}
+.card .cost{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:var(--brass);color:#1b1608;font-family:var(--font-mono);font-weight:700;display:grid;place-items:center;font-size:.85rem}
+.card .ctype{font-size:.6rem;letter-spacing:.12em;text-transform:uppercase;color:var(--tc)}
+.card .nm{font-family:var(--font-display);font-weight:700;font-size:.95rem;line-height:1.05;padding-right:22px}
+.card .tx{font-size:.74rem;color:var(--muted);line-height:1.25}
+.card .kw{font-size:.7rem;color:var(--fg);font-weight:700}
+.t-creature{--tc:var(--creature)} .t-shelter{--tc:var(--shelter)} .t-support{--tc:var(--support)} .t-spell{--tc:var(--spell)} .t-move{--tc:var(--move)}
+
+/* ledger */
+.ledger{display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.panel h2{font-family:var(--font-display);font-size:.95rem;margin:0 0 8px;color:var(--brass);letter-spacing:.06em}
+.insp{min-height:120px;font-size:.88rem}
+.insp .nm{font-family:var(--font-display);font-weight:700;font-size:1.1rem}
+.insp .ty{font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.insp p{margin:6px 0 0}
+.insp .statline{display:flex;gap:10px;margin-top:6px;font-family:var(--font-mono);font-size:.8rem}
+.log{max-height:300px;overflow-y:auto;font-size:.82rem;display:flex;flex-direction:column;gap:4px;padding-right:4px}
+.log div{border-left:2px solid var(--line);padding-left:8px;color:var(--muted)}
+.log div.p0{border-color:var(--p0)} .log div.p1{border-color:var(--p1)}
+.log div:first-child{color:var(--fg)}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:.75rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+
+/* overlays */
+.overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb, var(--bg) 82%, transparent);backdrop-filter:blur(3px);
+  padding:max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));overflow-y:auto}
+.overlay.solid{background:var(--bg)}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;max-width:560px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.modal.wide{max-width:720px}
+.modal h2{font-family:var(--font-display);color:var(--brass);margin:0 0 6px;font-size:1.5rem;text-wrap:balance}
+.modal p{color:var(--muted);margin:0 0 12px}
+.modal .row-btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.setup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin-top:10px}
+@media (max-width:480px){.setup{grid-template-columns:minmax(0,1fr)}}
+.setup label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.setup input[type=number],.setup select{background:var(--bg);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:7px 8px;font:inherit;font-family:var(--font-mono);text-transform:none;letter-spacing:0}
+.setup .chk{flex-direction:row;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--fg);grid-column:1/-1}
+.setup .chk small{color:var(--muted)}
+.rules{max-height:65vh;overflow-y:auto;font-size:.9rem;padding-right:6px}
+.rules h3{font-family:var(--font-display);color:var(--fg);font-size:1.05rem;margin:14px 0 4px}
+.rules ul{margin:0;padding-left:18px;color:var(--muted)}
+.rules li{margin:2px 0}
+.rules em{color:var(--target);font-style:normal}
+.big{font-family:var(--font-display);font-size:2rem;color:var(--fg);margin:0}
+.big.code{font-family:var(--font-mono);letter-spacing:.2em;color:var(--brass);margin:6px 0 14px}
+.lob-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:6px}
+@media (max-width:560px){.lob-grid{grid-template-columns:minmax(0,1fr)}}
+.lob-box{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.lob-box h3,.lob-h{font-family:var(--font-display);font-size:1.05rem;margin:0;color:var(--fg)}
+.lob-h{margin-top:16px}
+.lob-box p{margin:0;font-size:.85rem}
+.lob-join{display:flex;gap:8px;width:100%}
+.lob-join input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:7px 10px;font-family:var(--font-mono);font-size:1rem;letter-spacing:.15em;text-transform:uppercase}
+.lob-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:220px;overflow-y:auto}
+.lob-list p{margin:0;font-size:.85rem}
+.lob-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.lob-code{font-family:var(--font-mono);font-weight:700;letter-spacing:.12em;color:var(--brass)}
+.lob-st{font-size:.85rem;color:var(--muted)}
+/* tray: actions + hand; sticks to the bottom of the screen on phones */
+.tray{display:flex;flex-direction:column;gap:4px}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--panel);border-top:1px solid var(--brass-dim);border-radius:14px 14px 0 0;
+  padding:14px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));box-shadow:0 -10px 40px rgba(0,0,0,.5)}
+.sheet .close{float:right;margin-left:10px}
+@media (hover:none){.card:hover{transform:none;border-color:var(--line)}.card.sel{transform:translateY(-4px)}}
+@media (max-width:700px){
+  #app{padding-block:8px 0}
+  .top{margin-bottom:8px}
+  .brand h1{font-size:1.3rem}
+  .brand .sub{display:none}
+  .btn{padding:6px 11px;font-size:.88rem}
+  .pbar{padding:6px 10px;gap:4px 10px}
+  .life .num{font-size:1.15rem}
+  .side{padding:5px;gap:4px}
+  .cells,.row{gap:4px}
+  .row{grid-template-columns:14px minmax(0,1fr)}
+  .cell{min-height:74px;padding:4px;gap:2px}
+  .badge{font-size:.5rem;top:2px;right:2px}
+  .tray{position:sticky;bottom:0;z-index:5;background:var(--bg);margin-inline:-16px;padding:6px 16px calc(6px + env(safe-area-inset-bottom, 0px));border-top:1px solid var(--line);box-shadow:0 -8px 20px rgba(0,0,0,.35)}
+  .actions{margin:0;gap:6px}
+  .hint{min-width:0;flex-basis:100%;font-size:.8rem;line-height:1.3}
+  .actions .btn{flex:1}
+  .hand{padding:4px 2px 2px;gap:6px}
+  .card{width:100px;min-height:112px;padding:6px;gap:3px}
+  .card .nm{font-size:.84rem}
+  .card .tx{font-size:.66rem;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .card .cost{width:20px;height:20px;font-size:.75rem;top:5px;right:5px}
+  .ledger .insp{display:none}
+}
+/* chat */
+.chat .msgs{display:flex;flex-direction:column;gap:6px;max-height:260px;min-height:60px;overflow-y:auto;padding-right:4px;margin-bottom:8px}
+.chat .empty{color:var(--muted);font-size:.82rem}
+.msg{display:flex;flex-direction:column;gap:1px;max-width:88%;padding:5px 9px;border-radius:10px;background:var(--panel-2);align-self:flex-start;font-size:.9rem;line-height:1.45}
+.msg.me{align-self:flex-end;background:color-mix(in srgb, var(--pc) 22%, var(--panel-2))}
+.msg .who{font-size:.68rem;font-weight:700;color:var(--pc);letter-spacing:.03em}
+.msg .txt{unicode-bidi:plaintext;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .txt:lang(ar),.msg .txt[dir=rtl]{font-size:.98rem}
+.chat form{display:flex;gap:6px}
+.chat input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:8px 10px;font:inherit;font-size:16px;unicode-bidi:plaintext}
+.chat input:focus{outline:2px solid var(--brass-dim);outline-offset:0}
+.chat .note{font-size:.75rem;color:var(--muted);margin-top:6px}
+.chatbtn{position:relative}
+.chatbtn .dot{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;border-radius:9px;background:var(--p1);color:#fff;font-size:.68rem;font-weight:700;display:grid;place-items:center;padding:0 4px}
+@media (min-width:701px){.chatbtn{display:none}}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);background:var(--panel-2);border:1px solid var(--brass-dim);padding:8px 14px;border-radius:8px;z-index:30;font-size:.9rem;max-width:calc(100% - 32px)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<div id="app"></div>
+<div id="overlay" class="overlay" hidden></div>
+<div id="toast" hidden></div>
+<div id="sheet" class="sheet" hidden></div>
+
+<script>
+// ---------- Card definitions (provisional values for playtesting) ----------
+const DEFS = {
+  militia:    {type:'creature', name:'Militia',        cost:1, atk:2, def:0, hp:3},
+  archer:     {type:'creature', name:'Archer',         cost:2, atk:2, def:0, hp:3, backline:true},
+  shield:     {type:'creature', name:'Shield Bearer',  cost:2, atk:1, def:2, hp:5},
+  knight:     {type:'creature', name:'Knight',         cost:3, atk:3, def:1, hp:5},
+  wolves:     {type:'creature', name:'Wolf Pack',      cost:3, atk:4, def:0, hp:3, haste:true},
+  assassin:   {type:'creature', name:'Assassin',       cost:3, atk:3, def:0, hp:3, pierce:true},
+  golem:      {type:'creature', name:'Stone Golem',    cost:4, atk:2, def:3, hp:8},
+  ram:        {type:'creature', name:'Siege Ram',      cost:4, atk:3, def:1, hp:6, siege:true},
+  dragon:     {type:'creature', name:'Dragon',         cost:6, atk:6, def:1, hp:8},
+
+  guardTower: {type:'shelter', name:'Guard Tower',     cost:3, dur:5, def:2, short:'+2 DEF inside', text:'+2 Defense to the creature inside.'},
+  hideout:    {type:'shelter', name:'Shadow Hideout',  cost:2, dur:4, hide:true, short:'Hidden on entry', text:'A creature that enters cannot be attacked or targeted until your opponent\'s next turn ends.'},
+  fortress:   {type:'shelter', name:'Desert Fortress', cost:4, dur:6, atk:1, def:1, short:'+1 ATK +1 DEF inside', text:'+1 Attack and +1 Defense to the creature inside.'},
+  healHouse:  {type:'shelter', name:'Healing House',   cost:3, dur:4, heal:1, short:'Heals 1 per turn', text:'Restores 1 Health to the creature inside at the end of your turn.'},
+  cage:       {type:'shelter', name:'Beast Cage',      cost:3, dur:5, cage:true, short:'Draw on death', text:'When the creature inside dies, draw a card.'},
+  archerTower:{type:'shelter', name:'Archer Tower',    cost:3, dur:4, atk:1, canAttack:true, short:'+1 ATK, may attack', text:'+1 Attack to the creature inside, and that creature can attack.'},
+
+  fireAltar:  {type:'support', name:'Fire Altar',      cost:3, dur:3, range:'adj', atk:1, short:'+1 ATK adjacent', text:'+1 Attack to your creatures in adjacent spaces.'},
+  echoWall:   {type:'support', name:'Echo Wall',       cost:2, dur:4, range:'adj', def:1, short:'+1 DEF adjacent', text:'+1 Defense to your creatures in adjacent spaces.'},
+  command:    {type:'support', name:'Command Tower',   cost:4, dur:4, range:'row', atk:1, short:'+1 ATK in row', text:'+1 Attack to your creatures in the same row.'},
+  well:       {type:'support', name:'Energy Well',     cost:2, dur:4, discount:1, short:'Spells cost 1 less', text:'Your spells and repositioning cards cost 1 less (minimum 0).'},
+  monument:   {type:'support', name:'Wisdom Monument', cost:3, dur:3, extraDraw:1, short:'Extra draw', text:'Draw an extra card at the end of your turn, if your deck has one.'},
+
+  fireball:   {type:'spell', name:'Fireball',        cost:2, steps:['enemyAny'], text:'Deal 4 damage to an enemy creature or building. Ignores Defense.'},
+  demolish:   {type:'spell', name:'Demolish',        cost:3, steps:['enemyBuilding'], text:'Deal 6 damage to an enemy building.'},
+  battleCry:  {type:'spell', name:'Battle Cry',      cost:1, steps:['ownCreature'], text:'One of your creatures gets +2 Attack this turn.'},
+  potion:     {type:'spell', name:'Healing Draught', cost:2, steps:[], text:'Restore 5 Life Points.'},
+  repair:     {type:'spell', name:'Mason\'s Repair',  cost:1, steps:['ownBuilding'], text:'Restore 3 Durability to one of your damaged buildings.'},
+
+  reposition: {type:'move', name:'Reposition', cost:1, steps:['ownCreature','moveDest'], text:'Move one of your creatures to an empty space or an empty shelter.'},
+  swap:       {type:'move', name:'Swap',       cost:1, steps:['ownCreature','swapOther'], text:'Swap the positions of two of your creatures.'},
+  push:       {type:'move', name:'Shove',      cost:2, steps:['enemyOpenCreature','pushDest'], text:'Push an enemy creature that is not in a shelter one space into an adjacent empty space.'},
+};
+for (const k in DEFS){
+  const d = DEFS[k]; d.key = k;
+  if (d.type==='creature') d.steps = ['placeCreature'];
+  if (d.type==='shelter' || d.type==='support') d.steps = ['placeBuilding'];
+}
+const TYPE_LABEL = {creature:'Creature', shelter:'Shelter', support:'Support', spell:'Spell', move:'Reposition'};
+const HINTS = {
+  placeCreature:'Choose an empty space, or one of your empty shelters.',
+  placeBuilding:'Choose an empty space on your side.',
+  enemyAny:'Choose an enemy creature or building.',
+  enemyBuilding:'Choose an enemy building.',
+  ownCreature:'Choose one of your creatures.',
+  ownBuilding:'Choose one of your damaged buildings.',
+  moveDest:'Choose an empty space or an empty shelter to move to.',
+  swapOther:'Choose the second creature.',
+  enemyOpenCreature:'Choose an enemy creature that is not in a shelter.',
+  pushDest:'Choose the empty space to push it into.',
+};
+const DECK_MIX = [
+  ['creature', .50, ['militia','archer','shield','knight','wolves','assassin','golem','ram','dragon']],
+  ['shelter',  .14, ['guardTower','hideout','fortress','healHouse','cage','archerTower']],
+  ['support',  .10, ['fireAltar','echoWall','command','well','monument']],
+  ['spell',    .16, ['fireball','demolish','battleCry','potion','repair']],
+  ['move',     .10, ['reposition','swap','push']],
+];
+const DEFAULTS = {mode:'ai', life:50, deck:30, hand:5, draw:1, maxEnergy:10, shelterAttack:false, defenseAttack:false, overheal:false};
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const rnd = a => a[Math.floor(Math.random()*a.length)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+function adjacent(i){ const r=Math.floor(i/4), c=i%4, out=[]; if(c>0) out.push(i-1); if(c<3) out.push(i+1); out.push(r===0? i+4 : i-4); return out; }
+const rowName = i => i<4 ? 'Attack Row' : 'Defense Row';
+
+let S = null;
+let rulesOpen = false;
+let lastSettings = {...DEFAULTS};
+try { const saved = JSON.parse(localStorage.getItem('bastion-settings')||'null'); if (saved) lastSettings = {...DEFAULTS, ...saved}; } catch(e){}
+
+const P = i => S.players[i];
+const cur = () => S.players[S.current];
+
+function buildDeck(size){
+  const deck = []; let used = 0;
+  DECK_MIX.forEach(([t, ratio, pool], n) => {
+    const count = n===0 ? 0 : Math.round(size*ratio);
+    for (let i=0;i<count;i++) deck.push(rnd(pool));
+    used += count;
+  });
+  for (let i=used;i<size;i++) deck.push(rnd(DECK_MIX[0][2]));
+  return shuffle(deck);
+}
+function mkPlayer(i, st){
+  return {i, name: i===0 ? 'Player 1' : (st.mode==='ai' ? 'Computer' : 'Player 2'), ai: i===1 && st.mode==='ai',
+    life: st.life, deck: buildDeck(st.deck), hand: [], energy:0, maxEnergy:0, turns:0,
+    board: Array.from({length:8}, () => ({b:null, c:null}))};
+}
+
+function log(msg, side){ S.log.unshift({msg, side}); if (S.log.length>80) S.log.pop(); }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.hidden=false; clearTimeout(toast.t); toast.t=setTimeout(()=>t.hidden=true, 2200); }
+
+// ---------- rules engine ----------
+function newGame(st){
+  if (st.mode !== 'online'){ lastSettings = st; try { localStorage.setItem('bastion-settings', JSON.stringify(st)); } catch(e){} }
+  if (matchUnsub){ matchUnsub(); matchUnsub = null; }
+  if (typeof stopChat === 'function' && chat.code) stopChat();
+  S = {settings:st, turn:0, current:0, sel:null, targets:[], over:null, log:[], fx:[], players:[], aiBusy:false, handoff:false, online:false, rev:0};
+  S.players = [mkPlayer(0, st), mkPlayer(1, st)];
+  S.players.forEach(p => { for (let k=0;k<st.hand && p.deck.length;k++) p.hand.push(p.deck.pop()); });
+  log('The battlefield is empty. Player 1 goes first and skips the first draw.');
+  startTurn();
+}
+
+function draw(p, n, required){
+  for (let k=0;k<n;k++){
+    if (!p.deck.length){
+      if (required){ log(`${p.name} must draw but the deck is empty.`, p.i); endGame(1-p.i, `${p.name} ran out of cards when required to draw.`); return false; }
+      log(`${p.name} has no cards left to draw.`, p.i); return false;
+    }
+    p.hand.push(p.deck.pop());
+  }
+  return true;
+}
+function endGame(winner, reason){ if (S.over) return; S.over = {winner, reason}; S.sel=null; S.targets=[]; }
+function checkLife(){
+  if (S.over) return;
+  const a = P(0).life<=0, b = P(1).life<=0;
+  if (a && b) endGame(-1, 'Both players reached 0 Life Points at the same moment.');
+  else if (a) endGame(1, `${P(0).name} reached 0 Life Points.`);
+  else if (b) endGame(0, `${P(1).name} reached 0 Life Points.`);
+}
+
+function startTurn(){
+  S.turn++;
+  const p = cur(); p.turns++;
+  p.maxEnergy = Math.min(S.settings.maxEnergy, p.turns); p.energy = p.maxEnergy;
+  p.board.forEach(cell => { if (cell.c) cell.c.attacked = false; });
+  log(`Turn ${S.turn}: ${p.name} (${p.energy} energy).`, p.i);
+  if (S.turn > 1) draw(p, S.settings.draw, true);
+  S.sel = null; S.targets = [];
+  if (!S.over && S.settings.mode==='hotseat') S.handoff = true;
+  render();
+  if (!S.over && p.ai) runAI();
+}
+
+function endTurn(){
+  if (S.over) return;
+  const p = cur();
+  p.board.forEach(cell => {
+    if (cell.c){
+      if (cell.b && cell.b.card.heal && cell.c.hp < cell.c.card.hp){ cell.c.hp = Math.min(cell.c.card.hp, cell.c.hp + cell.b.card.heal); log(`Healing House restores 1 Health to ${cell.c.card.name}.`, p.i); }
+      cell.c.tempAtk = 0;
+    }
+  });
+  const extra = p.board.filter(c => c.b && c.b.card.extraDraw).length;
+  if (extra){ draw(p, extra, false); log(`Wisdom Monument: ${p.name} draws ${extra} extra.`, p.i); }
+  S.current = 1 - S.current;
+  startTurn();
+}
+
+function cardCost(card, p){
+  let c = card.cost;
+  if (card.type==='spell' || card.type==='move'){
+    const disc = p.board.reduce((s,cell) => s + (cell.b && cell.b.card.discount || 0), 0);
+    c = Math.max(0, c - disc);
+  }
+  return c;
+}
+function inRange(range, src, dst){
+  if (range==='adj') return adjacent(src).includes(dst);
+  if (range==='row') return Math.floor(src/4)===Math.floor(dst/4);
+  if (range==='side') return true;
+  return false;
+}
+function stats(side, i){
+  const p = P(side), cell = p.board[i], c = cell.c;
+  let atk = c.card.atk + (c.tempAtk||0), def = c.card.def;
+  if (cell.b && cell.b.card.type==='shelter'){ atk += cell.b.card.atk||0; def += cell.b.card.def||0; }
+  p.board.forEach((o,j) => { if (o.b && o.b.card.type==='support' && o.b.card.range && inRange(o.b.card.range, j, i)){ atk += o.b.card.atk||0; def += o.b.card.def||0; } });
+  return {atk, def, hp:c.hp, maxHp:c.card.hp, baseAtk:c.card.atk, baseDef:c.card.def};
+}
+function isHidden(side, i){ const cell = P(side).board[i]; return !!(cell.b && cell.b.card.hide && cell.c && cell.b.hiddenUntil >= S.turn); }
+function putCreature(side, i, cr){ const cell = P(side).board[i]; cell.c = cr; if (cell.b && cell.b.card.hide) cell.b.hiddenUntil = S.turn + 1; }
+
+function canAttack(side, i){
+  if (side !== S.current) return false;
+  const cell = P(side).board[i], c = cell.c;
+  if (!c || c.attacked) return false;
+  if (c.summoned === S.turn && !c.card.haste) return false;
+  if (cell.b && !(cell.b.card.canAttack || S.settings.shelterAttack)) return false;
+  if (i >= 4 && !(c.card.backline || S.settings.defenseAttack)) return false;
+  return stats(side, i).atk > 0;
+}
+function attackTarget(side, i){
+  const col = i % 4, enemy = 1 - side;
+  for (const j of [col, col+4]){
+    const cell = P(enemy).board[j];
+    if (cell.b || cell.c) return isHidden(enemy, j) ? {blocked:true, idx:j} : {idx:j};
+  }
+  return {direct:true};
+}
+function hitSpace(side, i, amount, opts){
+  const p = P(side), cell = p.board[i];
+  S.fx.push(side+'-'+i);
+  if (cell.b){
+    let d = amount * (opts.siege ? 2 : 1);
+    if (cell.b.card.type==='shelter' && cell.c && !opts.pierce && !opts.spell) d = Math.max(1, d - stats(side, i).def);
+    cell.b.dur -= d;
+    log(`${cell.b.card.name} takes ${d} damage (${Math.max(0,cell.b.dur)} Durability left).`, 1-side);
+    if (cell.b.dur <= 0) destroyBuilding(side, i);
+    return;
+  }
+  if (cell.c){
+    const d = (opts.spell || opts.pierce) ? amount : Math.max(1, amount - stats(side, i).def);
+    cell.c.hp -= d;
+    log(`${cell.c.card.name} takes ${d} damage.`, 1-side);
+    if (cell.c.hp <= 0) killCreature(side, i);
+  }
+}
+function destroyBuilding(side, i){
+  const p = P(side), cell = p.board[i], b = cell.b;
+  cell.b = null;
+  log(`${b.card.name} is destroyed.`, 1-side);
+  if (b.card.type==='shelter' && cell.c){
+    const cr = cell.c; cell.c = null;
+    const free = adjacent(i).find(j => !p.board[j].b && !p.board[j].c);
+    if (free !== undefined){ p.board[free].c = cr; log(`${cr.card.name} escapes to the ${rowName(free)}.`, side); }
+    else { log(`${cr.card.name} has nowhere to go and dies.`, 1-side); onDeath(side, cr, b); }
+  }
+}
+function killCreature(side, i){
+  const cell = P(side).board[i], cr = cell.c;
+  cell.c = null;
+  log(`${cr.card.name} dies.`, 1-side);
+  onDeath(side, cr, cell.b);
+}
+function onDeath(side, cr, b){
+  if (b && b.card.cage){ if (draw(P(side), 1, false)) log(`Beast Cage: ${P(side).name} draws a card.`, side); }
+}
+function doAttack(side, i){
+  const t = attackTarget(side, i);
+  if (t.blocked) return false;
+  const cell = P(side).board[i], c = cell.c, st = stats(side, i);
+  c.attacked = true;
+  const enemy = P(1-side);
+  if (t.direct){
+    enemy.life -= st.atk; S.fx.push('life-'+(1-side));
+    log(`${c.card.name} strikes ${enemy.name} directly for ${st.atk}.`, side);
+    if (!S.settings.overheal) enemy.life = Math.min(enemy.life, S.settings.life);
+  } else {
+    const tc = enemy.board[t.idx];
+    log(`${c.card.name} (${st.atk} ATK) attacks ${tc.b ? tc.b.card.name : tc.c.card.name}.`, side);
+    hitSpace(1-side, t.idx, st.atk, {pierce:c.card.pierce, siege:c.card.siege});
+  }
+  checkLife();
+  return true;
+}
+
+// ---------- targeting ----------
+function stepTargets(kind, picks){
+  const me = S.current, en = 1 - me, out = [];
+  const mine = P(me).board, theirs = P(en).board;
+  for (let i=0;i<8;i++){
+    const m = mine[i], t = theirs[i];
+    switch(kind){
+      case 'placeCreature': if (!m.c && (!m.b || m.b.card.type==='shelter')) out.push({side:me, idx:i}); break;
+      case 'placeBuilding': if (!m.b && !m.c) out.push({side:me, idx:i}); break;
+      case 'enemyAny': if ((t.b || t.c) && !isHidden(en, i)) out.push({side:en, idx:i}); break;
+      case 'enemyBuilding': if (t.b && !isHidden(en, i)) out.push({side:en, idx:i}); break;
+      case 'ownCreature': if (m.c) out.push({side:me, idx:i}); break;
+      case 'ownBuilding': if (m.b && m.b.dur < m.b.card.dur) out.push({side:me, idx:i}); break;
+      case 'moveDest': {
+        const srcInShelter = !!mine[picks[0].idx].b;
+        if (!m.c && (!m.b || (m.b.card.type==='shelter' && !srcInShelter))) out.push({side:me, idx:i});
+        break; }
+      case 'swapOther': {
+        const a = picks[0].idx;
+        if (m.c && i !== a && !(mine[a].b && m.b)) out.push({side:me, idx:i});
+        break; }
+      case 'enemyOpenCreature': if (t.c && !t.b) out.push({side:en, idx:i}); break;
+      case 'pushDest': if (adjacent(picks[0].idx).includes(i) && !t.b && !t.c) out.push({side:en, idx:i}); break;
+    }
+  }
+  // the first step of a two-step card needs a valid second step too
+  if (kind==='ownCreature' && S.sel && S.sel.card && S.sel.card.steps[1])
+    return out.filter(o => stepTargets(S.sel.card.steps[1], [o]).length);
+  if (kind==='enemyOpenCreature')
+    return out.filter(o => stepTargets('pushDest', [o]).length);
+  return out;
+}
+
+function playCard(h, picks){
+  const p = cur(), key = p.hand[h], card = DEFS[key], cost = cardCost(card, p);
+  if (cost > p.energy) return false;
+  p.energy -= cost; p.hand.splice(h, 1);
+  const me = p.i, en = 1 - me;
+  const at = picks[0], at2 = picks[1];
+  switch(card.type){
+    case 'creature':
+      putCreature(me, at.idx, {card, hp:card.hp, summoned:S.turn, attacked:false, tempAtk:0});
+      log(`${p.name} places ${card.name} ${P(me).board[at.idx].b ? 'inside ' + P(me).board[at.idx].b.card.name : 'in the ' + rowName(at.idx)}.`, me);
+      break;
+    case 'shelter': case 'support':
+      P(me).board[at.idx].b = {card, dur:card.dur, hiddenUntil:0};
+      log(`${p.name} builds ${card.name} in the ${rowName(at.idx)}.`, me);
+      break;
+    default:
+      log(`${p.name} casts ${card.name}.`, me);
+      if (card.key==='fireball') hitSpace(en, at.idx, 4, {spell:true});
+      if (card.key==='demolish') hitSpace(en, at.idx, 6, {spell:true});
+      if (card.key==='battleCry'){ P(me).board[at.idx].c.tempAtk += 2; }
+      if (card.key==='potion'){ p.life = S.settings.overheal ? p.life + 5 : Math.min(S.settings.life, p.life + 5); }
+      if (card.key==='repair'){ const b = P(me).board[at.idx].b; b.dur = Math.min(b.card.dur, b.dur + 3); }
+      if (card.key==='reposition'){ const cr = P(me).board[at.idx].c; P(me).board[at.idx].c = null; putCreature(me, at2.idx, cr); }
+      if (card.key==='swap'){ const B = P(me).board, a = B[at.idx].c, b = B[at2.idx].c; B[at.idx].c = null; B[at2.idx].c = null; putCreature(me, at.idx, b); putCreature(me, at2.idx, a); }
+      if (card.key==='push'){ const B = P(en).board, cr = B[at.idx].c; B[at.idx].c = null; B[at2.idx].c = cr; S.fx.push(en+'-'+at2.idx); }
+  }
+  checkLife();
+  return true;
+}
+
+// ---------- interaction ----------
+const mySeat = () => (S && S.online) ? S.seatIds.indexOf(MYID) : -1;
+const interactive = () => S && !S.over && !S.handoff && !cur().ai && !S.aiBusy && (!S.online || (S.status==='playing' && mySeat()===S.current));
+function setSel(sel){
+  S.sel = sel; S.targets = [];
+  if (!sel) return;
+  if (sel.kind==='card') S.targets = stepTargets(sel.card.steps[sel.picks.length], sel.picks);
+  if (sel.kind==='attacker'){
+    const t = attackTarget(S.current, sel.idx);
+    S.targets = t.direct ? [{life:1-S.current}] : [{side:1-S.current, idx:t.idx}];
+  }
+}
+const touchUI = () => window.matchMedia('(max-width:700px), (hover:none)').matches;
+function maybeInfo(o){
+  if (!touchUI()) return;
+  const sh = $('#sheet');
+  sh.innerHTML = `<button class="btn close" data-act="closeSheet">Close</button><div class="insp">${inspectHTML(o)}</div>`;
+  sh.hidden = false;
+}
+function onHand(h){
+  if (!interactive()){ const k = viewerHandKey(h); if (k) maybeInfo({card:DEFS[k]}); return; }
+  const p = cur(), card = DEFS[p.hand[h]];
+  if (S.sel && S.sel.kind==='card' && S.sel.hand===h){ setSel(null); render(); return; }
+  if (cardCost(card, p) > p.energy){ toast(`${card.name} costs ${cardCost(card,p)} energy. You have ${p.energy}.`); return; }
+  if (!card.steps.length){ playCard(h, []); setSel(null); render(); commit(); return; }
+  setSel({kind:'card', hand:h, card, picks:[]});
+  if (!S.targets.length){ toast(`${card.name} has no valid target right now.`); setSel(null); }
+  render();
+}
+function onCell(side, idx){
+  if (!interactive()){ maybeInfo({side, idx}); return; }
+  const hit = S.targets.find(t => t.side===side && t.idx===idx);
+  if (S.sel && hit){
+    if (S.sel.kind==='card'){
+      S.sel.picks.push({side, idx});
+      if (S.sel.picks.length < S.sel.card.steps.length){ setSel(S.sel); render(); return; }
+      playCard(S.sel.hand, S.sel.picks); setSel(null); render(); commit(); return;
+    }
+    if (S.sel.kind==='attacker'){ doAttack(S.current, S.sel.idx); setSel(null); render(); commit(); return; }
+  }
+  if (side===S.current && canAttack(side, idx)){
+    const t = attackTarget(side, idx);
+    if (t.blocked){ toast('A hidden creature in a Shadow Hideout blocks this column.'); return; }
+    setSel(S.sel && S.sel.kind==='attacker' && S.sel.idx===idx ? null : {kind:'attacker', idx});
+    render(); return;
+  }
+  if (S.sel){ setSel(null); render(); }
+  else maybeInfo({side, idx});
+}
+function onLife(side){
+  if (!interactive()) return;
+  if (S.sel && S.sel.kind==='attacker' && S.targets.some(t => t.life===side)){ doAttack(S.current, S.sel.idx); setSel(null); render(); commit(); }
+}
+function attackAll(){
+  if (!interactive()) return;
+  let n = 0;
+  for (let i=0;i<8 && !S.over;i++) if (canAttack(S.current, i) && doAttack(S.current, i)) n++;
+  setSel(null);
+  if (!n) toast('No creature can attack right now.');
+  render();
+  if (n) commit();
+}
+
+// ---------- simple computer opponent ----------
+function aiPicks(card, p){
+  const me = p.i, en = 1-me, B = p.board, E = P(en).board;
+  const empty = i => !B[i].b && !B[i].c;
+  switch(card.type){
+    case 'creature': {
+      const front = [0,1,2,3].filter(empty);
+      const open = front.filter(i => !E[i].b && !E[i].c && !E[i+4].b && !E[i+4].c);
+      if (open.length) return [{idx:rnd(open)}];
+      if (front.length) return [{idx:rnd(front)}];
+      const sh = [0,1,2,3,4,5,6,7].filter(i => B[i].b && B[i].b.card.type==='shelter' && !B[i].c);
+      const shA = sh.filter(i => B[i].b.card.canAttack && i<4);
+      if (shA.length) return [{idx:shA[0]}];
+      if (sh.length) return [{idx:sh[0]}];
+      const back = [4,5,6,7].filter(empty);
+      return back.length ? [{idx:rnd(back)}] : null;
+    }
+    case 'shelter': {
+      if (card.canAttack){ const f=[0,1,2,3].filter(empty); if (f.length) return [{idx:f[0]}]; }
+      const back = [4,5,6,7].filter(empty);
+      return back.length ? [{idx:rnd(back)}] : null;
+    }
+    case 'support': {
+      const back = [4,5,6,7].filter(empty);
+      if (!back.length) return null;
+      if (!card.range) return [{idx:rnd(back)}];
+      let best = null, bs = 0;
+      back.forEach(j => { const s = [0,1,2,3,4,5,6,7].filter(i => B[i].c && inRange(card.range, j, i)).length; if (s > bs){ bs = s; best = j; } });
+      return best===null ? null : [{idx:best}];
+    }
+  }
+  const tg = k => stepTargets(k, []);
+  switch(card.key){
+    case 'fireball': {
+      const ts = tg('enemyAny'); if (!ts.length) return null;
+      const score = t => { const c = E[t.idx]; if (c.b) return c.b.dur<=4 ? 6 : 1; return (c.c.hp<=4 ? 10 : 2) + stats(en,t.idx).atk; };
+      return [ts.sort((a,b)=>score(b)-score(a))[0]];
+    }
+    case 'demolish': { const ts = tg('enemyBuilding'); if (!ts.length) return null; return [ts.sort((a,b)=>E[a.idx].b.dur-E[b.idx].b.dur)[0]]; }
+    case 'battleCry': {
+      const ts = tg('ownCreature').filter(t => canAttack(me, t.idx) && !attackTarget(me, t.idx).blocked);
+      return ts.length ? [ts.sort((a,b)=>stats(me,b.idx).atk-stats(me,a.idx).atk)[0]] : null;
+    }
+    case 'potion': return p.life <= S.settings.life - 5 ? [] : null;
+    case 'repair': { const ts = tg('ownBuilding').filter(t => B[t.idx].b.card.dur - B[t.idx].b.dur >= 2); return ts.length ? [ts[0]] : null; }
+    case 'reposition': {
+      const src = [4,5,6,7].find(i => B[i].c && !B[i].b && !B[i].c.card.backline);
+      const dst = [0,1,2,3].find(empty);
+      return (src!==undefined && dst!==undefined) ? [{idx:src},{idx:dst}] : null;
+    }
+  }
+  return null;
+}
+async function runAI(){
+  S.aiBusy = true; render();
+  const me = S.current, p = cur();
+  await wait(700);
+  const prio = c => ({creature:3, spell:2, move:2, shelter:1, support:1})[c.type];
+  for (let guard=0; guard<20 && !S.over; guard++){
+    const order = p.hand.map((k,h) => ({h, c:DEFS[k]})).filter(x => cardCost(x.c, p) <= p.energy)
+      .sort((a,b) => prio(b.c)-prio(a.c) || b.c.cost-a.c.cost);
+    let done = false;
+    for (const x of order){
+      const picks = aiPicks(x.c, p);
+      if (picks){ const side = x.c.type==='spell' && ['fireball','demolish'].includes(x.c.key) ? 1-me : (x.c.key==='push'?1-me:me);
+        playCard(x.h, picks.map(q => ({side, idx:q.idx}))); done = true; break; }
+    }
+    if (!done) break;
+    render(); await wait(650);
+  }
+  for (let i=0;i<8 && !S.over;i++){
+    if (canAttack(me, i) && !attackTarget(me, i).blocked){ doAttack(me, i); render(); await wait(550); }
+  }
+  S.aiBusy = false;
+  if (!S.over) endTurn(); else render();
+}
+
+// ---------- rendering ----------
+const viewer = () => S.online ? Math.max(0, mySeat()) : (S.settings.mode==='ai' ? 0 : S.current);
+function displayName(side){
+  const p = P(side);
+  if (!S.online) return p.name;
+  const id = S.seatIds[side];
+  const n = id && names[id];
+  return (n ? n : p.name) + (id && id===MYID ? ' (you)' : '');
+}
+const isCellTarget = (side, i) => S.targets.some(t => t.side===side && t.idx===i);
+const isLifeTarget = side => S.targets.some(t => t.life===side);
+const pips = (n, max) => `<span class="pips" aria-hidden="true">${Array.from({length:max}, (_,k) => `<i class="${k<n?'on':''}"></i>`).join('')}</span>`;
+
+function pbarHTML(side){
+  const p = P(side), active = S.current===side && !S.over;
+  const pct = Math.max(0, Math.min(100, p.life / S.settings.life * 100));
+  const lt = isLifeTarget(side);
+  return `<div class="pbar p${side} ${active?'active':''}">
+    <div class="who"><span class="dot"></span><span class="pname">${esc(displayName(side))}</span>${active ? `<span class="tag">${p.ai ? 'Thinking' : 'Turn'}</span>` : ''}</div>
+    <button class="life ${lt?'target':''} ${S.fx.includes('life-'+side)?'hit':''}" data-life="${side}" ${lt?'':'tabindex="-1"'} aria-label="${esc(p.name)} life ${p.life}">
+      <span class="lbl">Life</span><span class="num">${p.life}</span><span class="of">/ ${S.settings.life}</span><span class="bar"><i style="width:${pct}%"></i></span>
+    </button>
+    <div class="meta"><span>Deck <b>${p.deck.length}</b></span><span>Hand <b>${p.hand.length}</b></span><span>Energy <b>${p.energy}/${p.maxEnergy}</b>${pips(p.energy, p.maxEnergy)}</span></div>
+  </div>`;
+}
+function cellHTML(side, i){
+  const cell = P(side).board[i];
+  const tgt = isCellTarget(side, i);
+  const sel = S.sel && ((S.sel.kind==='attacker' && side===S.current && S.sel.idx===i) || (S.sel.kind==='card' && S.sel.picks.some(q => q.side===side && q.idx===i)));
+  const ready = interactive() && canAttack(side, i);
+  const hidden = isHidden(side, i);
+  const cls = ['cell'];
+  let inner = '';
+  if (cell.b){
+    const b = cell.b; cls.push('has', 'b-'+b.card.type);
+    inner += `<div class="bhead"><span class="bname">${esc(b.card.name)}</span><span class="dur"><span class="track"><i style="width:${Math.max(0,b.dur)/b.card.dur*100}%"></i></span>${b.dur}/${b.card.dur}</span></div>`;
+    if (!cell.c) inner += `<span class="beff">${b.card.type==='shelter' ? 'Empty shelter · ' : ''}${esc(b.card.short)}</span>`;
+  } else if (cell.c) cls.push('has', 'c-only');
+  if (cell.c){
+    const st = stats(side, i);
+    inner += `<div class="cr"><span class="cname">${esc(cell.c.card.name)}</span><span class="chips">
+      <b class="a ${st.atk>st.baseAtk?'up':''}" title="Attack">${st.atk}</b><b class="d ${st.def>st.baseDef?'up':''}" title="Defense">${st.def}</b><b class="h" title="Health">${st.hp}</b></span></div>`;
+  }
+  if (!cell.b && !cell.c) inner = `<span class="emptylbl">Empty</span>`;
+  if (ready) { cls.push('ready'); inner += `<span class="badge ready">Ready</span>`; }
+  else if (hidden) inner += `<span class="badge hid">Hidden</span>`;
+  if (tgt) cls.push('target', (!cell.b && !cell.c) ? 'empty-t' : '');
+  if (sel) cls.push('selected');
+  if (S.fx.includes(side+'-'+i)) cls.push('hit');
+  return `<button class="${cls.join(' ')}" data-side="${side}" data-idx="${i}" aria-label="${esc(P(side).name)}, ${rowName(i)} space ${i%4+1}">${inner}</button>`;
+}
+function sideHTML(side, pos){
+  const rows = pos==='top' ? [[4,5,6,7],[0,1,2,3]] : [[0,1,2,3],[4,5,6,7]];
+  return `<div class="side p${side}">${rows.map(r => `<div class="row"><div class="rowlbl">${r[0]<4?'Attack':'Defense'}</div><div class="cells">${r.map(i => cellHTML(side, i)).join('')}</div></div>`).join('')}</div>`;
+}
+function cardBody(card, p){
+  if (card.type==='creature'){
+    const kw = [card.haste&&'Haste', card.backline&&'Ranged', card.pierce&&'Pierce', card.siege&&'Siege'].filter(Boolean);
+    return `<span class="chips"><b class="a">${card.atk}</b><b class="d">${card.def}</b><b class="h">${card.hp}</b></span>${kw.length?`<span class="kw">${kw.join(' · ')}</span>`:''}<span class="tx">${kwText(card)}</span>`;
+  }
+  if (card.type==='shelter' || card.type==='support') return `<span class="kw">Durability ${card.dur}</span><span class="tx">${esc(card.text)}</span>`;
+  return `<span class="tx">${esc(card.text)}</span>`;
+}
+function kwText(card){
+  if (card.haste) return 'Can attack the turn it is placed.';
+  if (card.backline) return 'Can attack from the Defense Row.';
+  if (card.pierce) return 'Its attacks ignore Defense.';
+  if (card.siege) return 'Double damage to buildings.';
+  return '';
+}
+function handHTML(p, show){
+  if (!show) return `<div class="hand"><span class="none">${esc(p.name)}'s hand is hidden.</span></div>`;
+  if (!p.hand.length) return `<div class="hand"><span class="none">No cards in hand.</span></div>`;
+  return `<div class="hand" role="list">${p.hand.map((k,h) => {
+    const c = DEFS[k], cost = cardCost(c, p), ok = cost <= p.energy && interactive();
+    const sel = S.sel && S.sel.kind==='card' && S.sel.hand===h;
+    return `<button class="card t-${c.type} ${ok?'':'dim'} ${sel?'sel':''}" data-hand="${h}" role="listitem"><span class="cost">${cost}</span><span class="ctype">${TYPE_LABEL[c.type]}</span><span class="nm">${esc(c.name)}</span>${cardBody(c, p)}</button>`;
+  }).join('')}</div>`;
+}
+function hintHTML(){
+  if (S.over) return 'Game over.';
+  if (cur().ai) return `<b>${esc(cur().name)}</b> is taking its turn…`;
+  if (S.online && S.status==='waiting') return `Waiting for a friend to join match <b>${esc(S.code)}</b>.`;
+  if (S.online && mySeat() < 0) return `You are watching match <b>${esc(S.code)}</b>.`;
+  if (S.online && mySeat()!==S.current) return `Waiting for <b>${esc(displayName(S.current))}</b> to take their turn.`;
+  if (S.sel && S.sel.kind==='card') return `<b>${esc(S.sel.card.name)}:</b> ${HINTS[S.sel.card.steps[S.sel.picks.length]]} Click the card again to cancel.`;
+  if (S.sel && S.sel.kind==='attacker') return `<b>Attack:</b> click the highlighted target. Attacks hit the first occupied space straight across; an empty column hits Life Points.`;
+  return 'Play a card from your hand, click a <b>Ready</b> creature to attack, then end your turn.';
+}
+function inspectHTML(o){
+  if (!o) return `<div class="ty">Inspector</div><p>Point at a card or a battlefield space to see its details.</p>
+    <div class="legend" style="margin-top:10px"><span><i style="background:var(--atk)"></i>Attack</span><span><i style="background:var(--def)"></i>Defense</span><span><i style="background:var(--hp)"></i>Health</span></div>`;
+  if (o.card){
+    const c = o.card;
+    let stat = '';
+    if (c.type==='creature') stat = `<div class="statline"><span style="color:var(--atk)">ATK ${c.atk}</span><span style="color:var(--def)">DEF ${c.def}</span><span style="color:var(--hp)">HP ${c.hp}</span></div>`;
+    if (c.dur) stat = `<div class="statline"><span>Durability ${c.dur}</span>${c.range?`<span>Range: ${c.range==='adj'?'adjacent spaces':c.range==='row'?'entire row':'entire side'}</span>`:''}</div>`;
+    return `<div class="ty">${TYPE_LABEL[c.type]} · Cost ${c.cost}</div><div class="nm">${esc(c.name)}</div>${stat}<p>${esc(c.text || kwText(c) || 'No special ability.')}</p>`;
+  }
+  const cell = P(o.side).board[o.idx];
+  let h = `<div class="ty">${esc(P(o.side).name)} · ${rowName(o.idx)}</div>`;
+  if (!cell.b && !cell.c) return h + `<p>Empty space.</p>`;
+  if (cell.b) h += `<div class="nm">${esc(cell.b.card.name)}</div><div class="statline"><span>Durability ${cell.b.dur}/${cell.b.card.dur}</span></div><p>${esc(cell.b.card.text)}</p>`;
+  if (cell.c){
+    const st = stats(o.side, o.idx), c = cell.c;
+    const notes = [];
+    if (c.summoned===S.turn && !c.card.haste && o.side===S.current) notes.push('Placed this turn, so it cannot attack yet.');
+    if (c.attacked) notes.push('Already attacked this turn.');
+    if (isHidden(o.side, o.idx)) notes.push('Hidden: cannot be attacked or targeted.');
+    if (cell.b && !(cell.b.card.canAttack || S.settings.shelterAttack)) notes.push('Inside a shelter, so it cannot attack.');
+    if (o.idx>=4 && !(c.card.backline || S.settings.defenseAttack)) notes.push('Defense Row creatures do not attack.');
+    h += `<div class="nm" style="margin-top:${cell.b?'10px':'0'}">${esc(c.card.name)}</div><div class="statline"><span style="color:var(--atk)">ATK ${st.atk}</span><span style="color:var(--def)">DEF ${st.def}</span><span style="color:var(--hp)">HP ${st.hp}/${st.maxHp}</span></div><p>${esc(kwText(c.card) || 'No special ability.')}</p>${notes.map(n=>`<p style="color:var(--muted)">${n}</p>`).join('')}`;
+  }
+  return h;
+}
+
+function render(){
+  const app = $('#app');
+  if (!S){ app.innerHTML = ''; renderOverlay(); return; }
+  const v = viewer(), top = 1 - v, me = P(v);
+  const showHand = S.online ? mySeat() >= 0 : (S.settings.mode==='ai' ? true : !S.handoff);
+  const ci = chat.el && chat.el.querySelector('input');
+  const chatFocus = ci && document.activeElement===ci ? [ci.selectionStart, ci.selectionEnd] : null;
+  const msgScroll = chat.el ? chat.el.querySelector('.msgs').scrollTop : 0;
+  app.innerHTML = `
+    <header class="top">
+      <div class="brand"><h1>Bastion</h1><span class="sub">${S.online ? `Online match ${esc(S.code)}` : 'Provisional rules · playtest build'}</span></div>
+      <div class="tbtns"><button class="btn" data-act="rules">Rules</button>${S.online ? `<button class="btn chatbtn" data-act="chat">Chat${chat.unread ? `<span class="dot">${chat.unread}</span>` : ''}</button><button class="btn" data-act="lobby">Online lobby</button>` : ''}<button class="btn" data-act="setup">New game</button></div>
+    </header>
+    <div class="layout">
+      <section class="table" aria-label="Battlefield">
+        ${pbarHTML(top)}
+        <div class="field">
+          ${sideHTML(top, 'top')}
+          <div class="center">Center line</div>
+          ${sideHTML(v, 'bottom')}
+        </div>
+        ${pbarHTML(v)}
+        <div class="tray">
+          <div class="actions">
+            <div class="hint">${hintHTML()}</div>
+            ${S.sel ? '<button class="btn" data-act="cancel">Cancel</button>' : ''}
+            <button class="btn" data-act="attackAll" ${interactive()?'':'disabled'}>Attack with all</button>
+            <button class="btn primary" data-act="end" ${interactive()?'':'disabled'}>End turn</button>
+          </div>
+          ${handHTML(me, showHand)}
+        </div>
+      </section>
+      <aside class="ledger">
+        <div id="chat-slot"></div>
+        <div class="panel insp" id="insp">${inspectHTML(S.sel && S.sel.kind==='card' ? {card:S.sel.card} : null)}</div>
+        <div class="panel"><h2>Battle log</h2><div class="log">${S.log.map(l => `<div class="${l.side===0||l.side===1?'p'+l.side:''}">${esc(l.msg)}</div>`).join('')}</div></div>
+      </aside>
+    </div>`;
+  if (S.online){
+    const el = chatEl();
+    $('#chat-slot').replaceWith(el);
+    el.querySelector('.msgs').scrollTop = msgScroll;
+    if (chatFocus){ const i = el.querySelector('input'); i.focus({preventScroll:true}); try { i.setSelectionRange(chatFocus[0], chatFocus[1]); } catch(e){} }
+  }
+  S.sentFx = S.fx; S.fx = [];
+  renderOverlay();
+}
+
+function setupHTML(){
+  const s = lastSettings;
+  return `<div class="modal"><h2>Bastion</h2>
+    <p>A two-player tactical card battle. The battlefield starts empty: build shelters and support buildings, place creatures, and bring your opponent from ${s.life} Life Points to 0.</p>
+    <div class="setup">
+      <label>Opponent<select id="set-mode"><option value="ai" ${s.mode==='ai'?'selected':''}>Computer</option><option value="hotseat" ${s.mode==='hotseat'?'selected':''}>Second player, same device</option></select></label>
+      <label>Life Points<input id="set-life" type="number" min="10" max="200" value="${s.life}"></label>
+      <label>Deck size<input id="set-deck" type="number" min="10" max="80" value="${s.deck}"></label>
+      <label>Starting hand<input id="set-hand" type="number" min="1" max="10" value="${s.hand}"></label>
+      <label>Cards drawn per turn<input id="set-draw" type="number" min="1" max="4" value="${s.draw}"></label>
+      <label>Max energy per turn<input id="set-energy" type="number" min="1" max="20" value="${s.maxEnergy}"></label>
+      <label class="chk"><input id="set-shelter" type="checkbox" ${s.shelterAttack?'checked':''}> Creatures inside any shelter can attack <small>(open rule)</small></label>
+      <label class="chk"><input id="set-defense" type="checkbox" ${s.defenseAttack?'checked':''}> Defense Row creatures can attack <small>(open rule)</small></label>
+      <label class="chk"><input id="set-overheal" type="checkbox" ${s.overheal?'checked':''}> Life Points can go above the starting value <small>(open rule)</small></label>
+    </div>
+    <div class="row-btns"><button class="btn primary" data-act="start">Start match</button><button class="btn" data-act="lobby">Play online with friends</button><button class="btn" data-act="rules">Read the rules</button>${S && !S.over ? '<button class="btn" data-act="closeSetup">Back to match</button>' : ''}</div>
+  </div>`;
+}
+function rulesHTML(){
+  return `<div class="modal wide"><h2>Rules of this build</h2><div class="rules">
+    <h3>Agreed rules</h3><ul>
+      <li>Two players, ${S?S.settings.life:lastSettings.life} Life Points each. Reduce your opponent to 0 to win.</li>
+      <li>If you must draw and your deck is empty, you lose. If both players hit 0 at the same moment, it is a draw.</li>
+      <li>Each player has 8 spaces: an <b>Attack Row</b> next to the center line and a <b>Defense Row</b> behind it. The battlefield starts empty.</li>
+      <li>A space holds one creature, one building, or one shelter with one creature inside. You only build and place on your own side.</li>
+      <li><b>Shelters</b> house one creature and give it their effect. If a shelter is destroyed, its creature moves to an adjacent empty space, or dies if there is none.</li>
+      <li><b>Support buildings</b> stay empty and boost your creatures in their range (adjacent = left, right, and the space in front or behind).</li>
+      <li>Buildings have Durability and are removed at 0. Creatures move only through cards. A creature cannot go straight from one shelter into another.</li>
+    </ul>
+    <h3>Provisional choices for the open rules</h3><ul>
+      <li><em>Energy:</em> you get 1 energy on your first turn, +1 each turn after, up to the max. Unspent energy is lost. Cards cost energy; there is no other limit on plays per turn.</li>
+      <li><em>Draws:</em> starting hand and draws per turn are set on the setup screen. Player 1 skips the draw on the very first turn.</li>
+      <li><em>Attacking:</em> creatures in the Attack Row attack once per turn, from the turn after they are placed. An attack hits the first occupied enemy space straight across (Attack Row first, then Defense Row). If that column is empty, it hits the opponent's Life Points.</li>
+      <li><em>Damage:</em> damage to a creature = attacker's Attack minus defender's Defense, minimum 1. Spells ignore Defense.</li>
+      <li><em>Shelters:</em> attacks on a shelter hit its Durability; a creature inside reduces that damage by its Defense (minimum 1). Creatures in a shelter cannot attack unless the shelter says so (Archer Tower).</li>
+      <li><em>Buildings</em> do not attack. Destroying them takes attacks, Fireball, or Demolish.</li>
+      <li><em>Healing:</em> Healing Draught restores Life Points; Healing House restores creature Health; Mason's Repair restores Durability.</li>
+      <li><em>Decks</em> are built at random from the card pool: about half creatures, the rest buildings, spells and repositioning cards.</li>
+    </ul>
+    <h3>Creature keywords</h3><ul>
+      <li><b>Haste</b>: can attack the turn it is placed. <b>Ranged</b>: can attack from the Defense Row. <b>Pierce</b>: ignores Defense. <b>Siege</b>: double damage to buildings.</li>
+    </ul></div>
+    <div class="row-btns"><button class="btn primary" data-act="closeRules">Close</button></div></div>`;
+}
+let setupOpen = false;
+function renderOverlay(){
+  const o = $('#overlay');
+  o.classList.remove('solid');
+  if (rulesOpen){ o.innerHTML = rulesHTML(); o.hidden = false; return; }
+  if (lobby.open){
+    const prev = $('#join-code'), val = prev ? prev.value : '', focused = prev && document.activeElement===prev;
+    o.innerHTML = lobbyHTML(); o.hidden = false; if (!S) o.classList.add('solid');
+    const nx = $('#join-code'); if (nx){ nx.value = val; if (focused) nx.focus(); }
+    return;
+  }
+  if (!S || setupOpen){ o.innerHTML = setupHTML(); o.hidden = false; if (!S) o.classList.add('solid'); return; }
+  if (S.online && S.status==='waiting' && !S.over){
+    const host = mySeat()===0;
+    o.innerHTML = `<div class="modal"><h2>Waiting for a friend</h2>
+      <p>${host ? 'Send your friend this match code. They open this same page, choose <b>Play online with friends</b>, and join it from the list or by typing the code.' : 'This match is waiting for its second player.'}</p>
+      <p class="big code">${esc(S.code)}</p>
+      <p>The match starts as soon as they join. You can close this page and come back later; the match stays in your online lobby.</p>
+      <div class="row-btns"><button class="btn" data-act="lobby">Back to lobby</button>${host ? '<button class="btn" data-act="cancelMatch">Cancel match</button>' : ''}</div></div>`;
+    o.hidden = false; return;
+  }
+  if (S.over){
+    const w = S.over.winner;
+    const again = S.online ? '<button class="btn primary" data-act="lobby">Back to lobby</button>' : '<button class="btn primary" data-act="again">Play again</button><button class="btn" data-act="setup">Change settings</button>';
+    o.innerHTML = `<div class="modal"><p class="big">${w===-1 ? 'Draw' : esc(displayName(w)) + ' wins'}</p><p>${esc(S.over.reason)}</p><p>Final Life Points: ${esc(displayName(0))} ${P(0).life}, ${esc(displayName(1))} ${P(1).life}. Turns played: ${S.turn}.</p>
+      <div class="row-btns">${again}<button class="btn" data-act="closeOver">View battlefield</button></div></div>`;
+    o.hidden = !!S.overSeen; return;
+  }
+  if (S.handoff){
+    o.innerHTML = `<div class="modal"><p class="big">${esc(cur().name)}'s turn</p><p>Pass the device to ${esc(cur().name)}. Their hand stays hidden until they continue.</p><div class="row-btns"><button class="btn primary" data-act="ready">Show my hand</button></div></div>`;
+    o.classList.add('solid'); o.hidden = false; return;
+  }
+  o.hidden = true; o.innerHTML = '';
+}
+
+// ---------- online play (shared match documents) ----------
+let DB = null, USER = null, MYID = null, onlineChecked = false, matchUnsub = null;
+const names = {};
+const lobby = {open:false, waiting:[], mine:[], unsubs:[], loading:false};
+let writeChain = Promise.resolve();
+const CODE_RE = /^[A-Z0-9]{6}$/;
+
+async function initOnline(){
+  try {
+    if (window.claude && window.claude.use){
+      [DB, USER] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+      MYID = USER ? await USER.id() : null;
+    }
+  } catch(e){ DB = null; }
+  onlineChecked = true;
+  if (lobby.open) renderOverlay();
+}
+function resolveNames(ids){
+  if (!USER) return;
+  const list = [...new Set(ids.filter(Boolean))];
+  if (!list.length) return;
+  USER.profiles(list).then(ps => {
+    let changed = false;
+    list.forEach(id => { const n = (ps[id] && ps[id].name) || ''; if (names[id] !== n){ names[id] = n; changed = true; } });
+    if (changed){ if (S) render(); else renderOverlay(); }
+  });
+}
+function serialize(){
+  return {
+    rev:S.rev, code:S.code, status: S.over ? 'over' : S.status, seatIds:S.seatIds, settings:S.settings,
+    turn:S.turn, current:S.current, over:S.over, log:S.log.slice(0, 40), fx:S.sentFx || [],
+    createdAt:S.createdAt, updatedAt:Date.now(),
+    players:S.players.map(p => ({name:p.name, life:p.life, deck:p.deck, hand:p.hand, energy:p.energy, maxEnergy:p.maxEnergy, turns:p.turns,
+      board:p.board.map(c => ({
+        b: c.b ? {k:c.b.card.key, dur:c.b.dur, h:c.b.hiddenUntil||0} : null,
+        c: c.c ? {k:c.c.card.key, hp:c.c.hp, s:c.c.summoned, a:!!c.c.attacked, t:c.c.tempAtk||0} : null}))})),
+  };
+}
+function loadState(d, code){
+  const keepSeen = S && S.code===code ? S.overSeen : false;
+  S = {settings:d.settings, turn:d.turn, current:d.current, over:d.over || null, log:(d.log || []).slice(), fx:(d.fx || []).slice(),
+    sel:null, targets:[], aiBusy:false, handoff:false, online:true, code, rev:d.rev, status:d.status,
+    seatIds:(d.seatIds || []).slice(), createdAt:d.createdAt, overSeen:keepSeen,
+    players:d.players.map((p,i) => ({i, name:p.name, ai:false, life:p.life, deck:p.deck.slice(), hand:p.hand.slice(),
+      energy:p.energy, maxEnergy:p.maxEnergy, turns:p.turns,
+      board:p.board.map(c => ({
+        b: c.b && DEFS[c.b.k] ? {card:DEFS[c.b.k], dur:c.b.dur, hiddenUntil:c.b.h} : null,
+        c: c.c && DEFS[c.c.k] ? {card:DEFS[c.c.k], hp:c.c.hp, summoned:c.c.s, attacked:c.c.a, tempAtk:c.c.t} : null}))}))};
+  resolveNames(S.seatIds);
+}
+function commit(){
+  if (!S || !S.online || !DB) return;
+  S.rev++;
+  const data = serialize(), ref = DB.doc('matches/' + S.code);
+  writeChain = writeChain.then(() => ref.set(data)).catch(e => {
+    toast(e && e.code==='invalid_argument'
+      ? 'Your move was not saved: you have view-only access to this page. Ask the owner for Contributor access.'
+      : 'Your move was not saved. Check your connection and try again.');
+  });
+}
+function openMatch(code){
+  if (matchUnsub){ matchUnsub(); matchUnsub = null; }
+  startChat(code);
+  const ref = DB.doc('matches/' + code);
+  const timer = setTimeout(() => { if (!S || S.code!==code) toast('Still connecting to the match…'); }, 10000);
+  matchUnsub = ref.onSnapshot(snap => {
+    clearTimeout(timer);
+    if (!snap.exists){
+      if (S && S.code===code){ toast('This match was cancelled.'); S = null; matchUnsub && matchUnsub(); matchUnsub = null; openLobby(); }
+      return;
+    }
+    const d = snap.data();
+    if (!d || !Array.isArray(d.players)) return;
+    if (!S || S.code!==code || d.rev > S.rev){
+      const wasWaiting = S && S.code===code && S.status==='waiting';
+      loadState(d, code);
+      if (wasWaiting && d.status==='playing') toast('Your opponent joined. The match has started.');
+      render();
+    }
+  }, () => { clearTimeout(timer); toast('Lost the connection to this match. Reopen it from the online lobby.'); });
+}
+// ---------- match chat: each player keeps their last 40 messages in their own document ----------
+const chat = {code:null, unsub:null, docs:{}, mine:[], el:null, unread:0, seenT:0, sending:Promise.resolve(), ready:false};
+const CHAT_MAX = 40, CHAT_LEN = 300;
+function chatEl(){
+  if (chat.el) return chat.el;
+  const el = document.createElement('div');
+  el.className = 'panel chat'; el.id = 'chat';
+  el.innerHTML = `<h2>Chat</h2><div class="msgs" aria-live="polite"></div>
+    <form id="chat-form" autocomplete="off"><input id="chat-input" dir="auto" maxlength="${CHAT_LEN}" placeholder="Message · اكتب رسالة" aria-label="Chat message"><button class="btn primary" type="submit">Send</button></form>
+    <div class="note"></div>`;
+  el.querySelector('form').addEventListener('submit', e => { e.preventDefault(); sendChat(); });
+  el.querySelector('input').addEventListener('focus', () => { if (chat.unread){ chat.unread = 0; render(); } });
+  chat.el = el;
+  drawChat();
+  return el;
+}
+function chatSeat(uid){ return S && S.seatIds ? S.seatIds.indexOf(uid) : -1; }
+function allMessages(){
+  const out = [];
+  for (const uid in chat.docs){ (chat.docs[uid] || []).forEach(m => { if (m && typeof m.text==='string' && typeof m.t==='number') out.push({uid, t:m.t, text:m.text.slice(0, CHAT_LEN)}); }); }
+  return out.sort((a,b) => a.t - b.t).slice(-80);
+}
+function drawChat(){
+  if (!chat.el) return;
+  const box = chat.el.querySelector('.msgs');
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.textContent = '';
+  const msgs = allMessages();
+  if (!msgs.length){ const p = document.createElement('div'); p.className = 'empty'; p.textContent = chat.ready ? 'No messages yet. Say hello. · لا توجد رسائل بعد' : 'Loading chat…'; box.appendChild(p); }
+  msgs.forEach(m => {
+    const seat = chatSeat(m.uid);
+    const d = document.createElement('div');
+    d.className = 'msg ' + (m.uid===MYID ? 'me ' : '') + (seat>=0 ? 'p'+seat : '');
+    const who = document.createElement('bdi'); who.className = 'who';
+    who.textContent = seat>=0 && S ? displayName(seat).replace(' (you)', '') : (names[m.uid] || 'Spectator');
+    const txt = document.createElement('div'); txt.className = 'txt'; txt.dir = 'auto'; txt.textContent = m.text;
+    d.append(who, txt); box.appendChild(d);
+  });
+  if (atBottom || !chat.drawn) box.scrollTop = box.scrollHeight;
+  chat.drawn = true;
+  const canSend = S && S.online && mySeat() >= 0;
+  const input = chat.el.querySelector('input'), btn = chat.el.querySelector('button');
+  input.disabled = btn.disabled = !canSend;
+  chat.el.querySelector('.note').textContent = canSend ? 'Messages are visible to anyone who opens this match.' : 'Only the two players can send messages.';
+}
+function startChat(code){
+  if (chat.code===code) return;
+  stopChat();
+  chat.code = code; chat.docs = {}; chat.mine = []; chat.unread = 0; chat.ready = false; chat.drawn = false; chat.seenT = 0;
+  if (!DB) return;
+  chat.unsub = DB.collection('matches/' + code + '/chat').onSnapshot(snap => {
+    const first = !chat.ready;
+    chat.ready = true;
+    let newest = chat.seenT, fresh = [];
+    snap.docs.forEach(doc => {
+      const d = doc.data(); if (!d || !Array.isArray(d.msgs)) return;
+      chat.docs[doc.id] = d.msgs;
+      if (doc.id===MYID) chat.mine = d.msgs.slice();
+      d.msgs.forEach(m => { if (m && m.t > chat.seenT){ newest = Math.max(newest, m.t); if (doc.id!==MYID) fresh.push({uid:doc.id, ...m}); } });
+    });
+    chat.seenT = newest;
+    if (!first && fresh.length){
+      const inView = chat.el && chat.el.isConnected && chat.el.getBoundingClientRect().top < window.innerHeight && chat.el.getBoundingClientRect().bottom > 0;
+      if (!inView){
+        chat.unread += fresh.length;
+        const m = fresh[fresh.length-1], seat = chatSeat(m.uid);
+        toast(`${seat>=0 ? displayName(seat) : 'Someone'}: ${String(m.text).slice(0, 80)}`);
+        if (S) render();
+      }
+    }
+    drawChat();
+  }, () => { if (chat.el) chat.el.querySelector('.note').textContent = 'Chat is unavailable right now.'; });
+}
+function stopChat(){
+  if (chat.unsub){ chat.unsub(); chat.unsub = null; }
+  chat.code = null; chat.docs = {}; chat.mine = []; chat.unread = 0; chat.ready = false;
+  drawChat();
+}
+function sendChat(){
+  if (!chat.el || !DB || !S || !S.online || mySeat() < 0) return;
+  const input = chat.el.querySelector('input');
+  const text = input.value.replace(/\s+/g, ' ').trim().slice(0, CHAT_LEN);
+  if (!text) return;
+  input.value = '';
+  const t = Math.max(Date.now(), (chat.mine.length ? chat.mine[chat.mine.length-1].t + 1 : 0));
+  chat.mine = [...chat.mine, {t, text}].slice(-CHAT_MAX);
+  chat.docs[MYID] = chat.mine; chat.seenT = Math.max(chat.seenT, t);
+  drawChat();
+  const body = {uid:MYID, msgs:chat.mine}, ref = DB.doc('matches/' + chat.code + '/chat/' + MYID);
+  chat.sending = chat.sending.then(() => ref.set(body)).catch(e => {
+    toast(e && e.code==='invalid_argument' ? 'Message not sent: your access to this page is view-only.' : 'Message not sent. Check your connection.');
+  });
+}
+
+function newCode(){ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i=0;i<6;i++) s += A[Math.floor(Math.random()*A.length)]; return s; }
+
+async function createMatch(){
+  if (!DB || !MYID) return;
+  const st = {...lastSettings, mode:'online'};
+  const code = newCode();
+  newGame(st);
+  Object.assign(S, {online:true, code, status:'waiting', seatIds:[MYID, null], createdAt:Date.now(), rev:0});
+  S.log.unshift({msg:`Match ${code} created. Waiting for Player 2.`});
+  closeLobby(false);
+  render();
+  try { S.rev = 1; await DB.doc('matches/' + code).set(serialize()); openMatch(code); }
+  catch(e){ toast(e && e.code==='invalid_argument' ? 'Could not create the match: your access to this page is view-only.' : 'Could not create the match. Try again.'); S = null; openLobby(); }
+}
+async function joinMatch(code){
+  if (!DB || !MYID) return;
+  if (!CODE_RE.test(code || '')){ toast('Match codes are 6 letters and numbers.'); return; }
+  const ref = DB.doc('matches/' + code);
+  try {
+    const lease = await ref.acquire({holder:MYID, ttlMs:5000});
+    if (!lease.acquired){ toast('Someone else is joining this match right now. Try again in a few seconds.'); return; }
+    const snap = await ref.get();
+    if (!snap.exists){ toast(`No match found with code ${code}.`); return; }
+    const d = JSON.parse(JSON.stringify(snap.data()));
+    if (!d.seatIds.includes(MYID) && !d.seatIds[1] && d.status==='waiting'){
+      d.seatIds = [d.seatIds[0], MYID]; d.status = 'playing'; d.rev = (d.rev || 0) + 1; d.updatedAt = Date.now();
+      d.log = [{msg:'Player 2 joined. The match begins.'}, ...(d.log || [])].slice(0, 40); d.fx = [];
+      await ref.set(d);
+    } else if (!d.seatIds.includes(MYID)) toast('This match already has two players. You can watch it.');
+    closeLobby(false);
+    openMatch(code);
+  } catch(e){ toast(e && e.code==='invalid_argument' ? 'Could not join: your access to this page is view-only. Ask the owner for Contributor access.' : 'Could not join the match. Try again.'); }
+}
+async function cancelMatch(){
+  if (!S || !S.online || mySeat()!==0 || S.status!=='waiting') return;
+  const code = S.code;
+  if (matchUnsub){ matchUnsub(); matchUnsub = null; }
+  S = null;
+  try { await DB.doc('matches/' + code).delete(); } catch(e){}
+  openLobby();
+}
+function openLobby(){
+  lobby.open = true; setupOpen = false;
+  if (DB && MYID && !lobby.unsubs.length){
+    lobby.loading = true;
+    const col = DB.collection('matches');
+    lobby.unsubs.push(col.where('status','==','waiting').limit(30).onSnapshot(s => {
+      lobby.loading = false;
+      lobby.waiting = s.docs.map(x => x.data()).filter(d => d && CODE_RE.test(d.code || ''));
+      resolveNames(lobby.waiting.map(d => d.seatIds && d.seatIds[0]));
+      if (lobby.open) renderOverlay();
+    }, () => {}));
+    lobby.unsubs.push(col.where('seatIds','array-contains',MYID).orderBy('updatedAt','desc').limit(12).onSnapshot(s => {
+      lobby.mine = s.docs.map(x => x.data()).filter(d => d && CODE_RE.test(d.code || ''));
+      resolveNames(lobby.mine.flatMap(d => d.seatIds || []));
+      if (lobby.open) renderOverlay();
+    }, () => {}));
+  }
+  renderOverlay();
+}
+function closeLobby(rerender = true){
+  lobby.open = false;
+  lobby.unsubs.forEach(u => u()); lobby.unsubs = [];
+  if (rerender) render();
+}
+function lobbyHTML(){
+  const back = `<button class="btn" data-act="closeLobby">${S ? 'Back to match' : 'Back'}</button>`;
+  if (!onlineChecked) return `<div class="modal"><h2>Play online</h2><p>Connecting…</p><div class="row-btns">${back}</div></div>`;
+  if (!DB || !MYID) return `<div class="modal"><h2>Play online</h2>
+    <p>Online play isn't available in this view. It works on the published Claude page for signed-in people.</p>
+    <p>To play with friends, open the page on claude.ai, share it from the Share menu, and give your friends Contributor access or higher. Viewers can watch matches but can't play.</p>
+    <div class="row-btns">${back}</div></div>`;
+  const s = lastSettings;
+  const who = id => id ? (id===MYID ? 'You' : (names[id] || 'A player')) : 'Open seat';
+  const item = (d, mine) => {
+    const code = esc(d.code), turn = Number(d.turn) || 0;
+    const me = (d.seatIds || []).indexOf(MYID);
+    let status, btn;
+    if (d.status==='waiting'){ status = me===0 ? 'Waiting for your friend' : `Hosted by ${esc(who(d.seatIds[0]))}`; btn = me>=0 ? 'Open' : 'Join'; }
+    else if (d.status==='over'){ status = d.over && d.over.winner===-1 ? 'Ended in a draw' : `Finished · ${d.over && d.seatIds[d.over.winner]===MYID ? 'you won' : 'you lost'}`; btn = 'View'; }
+    else { status = `Turn ${turn} · ${d.seatIds[d.current]===MYID ? 'your move' : 'their move'}`; btn = 'Resume'; }
+    const vs = mine && d.seatIds ? ` · vs ${esc(who(d.seatIds[me===0 ? 1 : 0]))}` : '';
+    return `<div class="lob-item"><span class="lob-code">${code}</span><span class="lob-st">${status}${vs}</span><button class="btn ${btn==='Join'||btn==='Resume'?'primary':''}" data-act="joinMatch" data-code="${code}">${btn}</button></div>`;
+  };
+  const open = lobby.waiting.filter(d => !(d.seatIds || []).includes(MYID));
+  return `<div class="modal wide"><h2>Play online</h2>
+    <p>Create a match and send its code to a friend, or join one below. Friends need this page shared with them as Contributor or higher.</p>
+    <div class="lob-grid">
+      <div class="lob-box"><h3>New match</h3><p>Uses your setup: ${s.life} Life Points, ${s.deck}-card decks, ${s.hand}-card hand, ${s.draw} draw per turn, up to ${s.maxEnergy} energy.</p><button class="btn primary" data-act="create">Create match</button></div>
+      <div class="lob-box"><h3>Join with a code</h3><p>Type the 6-character code your friend sent.</p><div class="lob-join"><input id="join-code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC234" aria-label="Match code"><button class="btn primary" data-act="joinCode">Join</button></div></div>
+    </div>
+    <h3 class="lob-h">Open matches</h3>
+    <div class="lob-list">${lobby.loading ? '<p>Loading…</p>' : open.length ? open.map(d => item(d, false)).join('') : '<p>No one is waiting for an opponent right now.</p>'}</div>
+    <h3 class="lob-h">Your matches</h3>
+    <div class="lob-list">${lobby.mine.length ? lobby.mine.map(d => item(d, true)).join('') : '<p>Matches you create or join show up here so you can come back to them.</p>'}</div>
+    <div class="row-btns">${back}<button class="btn" data-act="setup">Change rules</button></div></div>`;
+}
+
+function readSettings(){
+  const n = (id, lo, hi, d) => { const v = parseInt($(id).value, 10); return isNaN(v) ? d : Math.max(lo, Math.min(hi, v)); };
+  return {mode:$('#set-mode').value, life:n('#set-life',10,200,50), deck:n('#set-deck',10,80,30), hand:n('#set-hand',1,10,5),
+    draw:n('#set-draw',1,4,1), maxEnergy:n('#set-energy',1,20,10), shelterAttack:$('#set-shelter').checked, defenseAttack:$('#set-defense').checked, overheal:$('#set-overheal').checked};
+}
+
+document.addEventListener('click', e => {
+  const sh = $('#sheet');
+  if (!sh.hidden && !e.target.closest('#sheet .insp')){ sh.hidden = true; if (e.target.closest('#sheet')) return; }
+  const a = e.target.closest('[data-act]');
+  if (a){
+    const act = a.dataset.act;
+    if (act==='rules'){ rulesOpen = true; renderOverlay(); }
+    else if (act==='closeRules'){ rulesOpen = false; renderOverlay(); }
+    else if (act==='setup'){ if (lobby.open) closeLobby(false); setupOpen = true; renderOverlay(); }
+    else if (act==='closeSetup'){ setupOpen = false; renderOverlay(); }
+    else if (act==='start'){ const st = readSettings(); setupOpen = false; newGame(st); }
+    else if (act==='again'){ newGame(S.settings); }
+    else if (act==='closeOver'){ S.overSeen = true; renderOverlay(); }
+    else if (act==='ready'){ S.handoff = false; render(); }
+    else if (act==='end'){ if (interactive()){ endTurn(); commit(); } }
+    else if (act==='lobby'){ if ($('#set-mode')) lastSettings = readSettings(); setupOpen = false; openLobby(); }
+    else if (act==='closeLobby'){ closeLobby(); }
+    else if (act==='create'){ createMatch(); }
+    else if (act==='joinCode'){ const el = $('#join-code'); joinMatch((el && el.value || '').trim().toUpperCase()); }
+    else if (act==='joinMatch'){ joinMatch(a.dataset.code); }
+    else if (act==='cancelMatch'){ cancelMatch(); }
+    else if (act==='chat'){ const el = chatEl(); chat.unread = 0; render(); el.scrollIntoView({behavior:'smooth', block:'center'}); setTimeout(() => { const i = el.querySelector('input'); if (!i.disabled) i.focus({preventScroll:true}); }, 350); }
+    else if (act==='attackAll') attackAll();
+    else if (act==='cancel'){ setSel(null); render(); }
+    return;
+  }
+  const h = e.target.closest('[data-hand]'); if (h){ onHand(+h.dataset.hand); return; }
+  const c = e.target.closest('[data-side]'); if (c){ onCell(+c.dataset.side, +c.dataset.idx); return; }
+  const l = e.target.closest('[data-life]'); if (l){ onLife(+l.dataset.life); return; }
+});
+document.addEventListener('mouseover', e => {
+  if (!S) return;
+  const insp = $('#insp'); if (!insp) return;
+  const h = e.target.closest('[data-hand]');
+  if (h){ const k = viewerHandKey(+h.dataset.hand); if (k) insp.innerHTML = inspectHTML({card:DEFS[k]}); return; }
+  const c = e.target.closest('[data-side]');
+  if (c) insp.innerHTML = inspectHTML({side:+c.dataset.side, idx:+c.dataset.idx});
+});
+function viewerHandKey(h){ return P(viewer()).hand[h]; }
+document.addEventListener('keydown', e => {
+  if (e.key==='Enter' && e.target && e.target.id==='join-code'){ joinMatch(e.target.value.trim().toUpperCase()); return; }
+  if (e.key==='Escape'){ if (rulesOpen){ rulesOpen=false; renderOverlay(); } else if (S && S.sel){ setSel(null); render(); } }
+});
+
+render();
+initOnline();
+</script>
